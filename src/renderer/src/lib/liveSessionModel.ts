@@ -64,6 +64,10 @@ export interface TradeLogRow {
   lockedOut?: boolean;
   lockReason?: string;
   lockMessage?: string;
+  /** `price` is the engine's fill price (`fill_price`); "-" when there is no position. */
+  fillPrice?: boolean;
+  /** `capital` is shares x fill price over open positions (`deployed_capital`). */
+  deployedCapital?: boolean;
 }
 
 /** Engine logs often use naive IST wall times (`YYYY-MM-DD HH:mm:ss`). */
@@ -454,6 +458,20 @@ export function scoreLogs(rows: TradeLogRow[]): number {
 export function fillMissingLogFields(row: TradeLogRow, fallback?: TradeLogRow | null): TradeLogRow {
   if (!fallback) return row;
   const next = { ...row };
+  // Engine fill price / deployed capital (newer rows) win over another source's
+  // bar price or cash, and an empty fill price (no position) is not filled in.
+  const fromFill: Array<[keyof TradeLogRow, 'fillPrice' | 'deployedCapital']> = [
+    ['price', 'fillPrice'],
+    ['capital', 'deployedCapital'],
+  ];
+  const keepOwn = new Set<keyof TradeLogRow>();
+  for (const [key, flag] of fromFill) {
+    if (!next[flag] && fallback[flag]) {
+      (next as Record<string, unknown>)[key] = fallback[key];
+      next[flag] = true;
+    }
+    if (next[flag]) keepOwn.add(key);
+  }
   if (!next.lockedOut && fallback.lockedOut) {
     next.lockedOut = true;
     next.lockReason = fallback.lockReason;
@@ -463,6 +481,7 @@ export function fillMissingLogFields(row: TradeLogRow, fallback?: TradeLogRow | 
     'quantity', 'price', 'change', 'pnl', 'capital', 'return_pct', 'signal', 'action',
   ];
   for (const key of keys) {
+    if (keepOwn.has(key)) continue;
     const cur = next[key];
     const prev = fallback[key];
     if (key === 'pnl') {
@@ -591,10 +610,16 @@ export function normalizeLogs(raw: unknown): TradeLogRow[] {
       signal: String(r.Signal ?? r.signal ?? r.side ?? r.Side ?? '-'),
       action: String(r.Action_Status ?? r.Action ?? r.action ?? r.action_status ?? r.status ?? '-'),
       quantity: pickQuantity(r),
-      price: r.Price ?? r.price ?? r.curr_price ?? '-',
+      // Newer engine rows carry the fill price; null there means no position ("-").
+      price: 'fill_price' in r ? (r.fill_price ?? '-') : (r.Price ?? r.price ?? r.curr_price ?? '-'),
       change: r['Change(%)'] ?? r.Change ?? r.change ?? r.return_pct ?? '-',
       pnl: pickRowPnl(r),
-      capital: r['Total_Capital'] ?? r.TotalCapital ?? r.total_capital ?? r.capital ?? r.cash_balance ?? r.portfolio_cash_balance ?? '-',
+      // Newer engine rows carry deployed_capital: shares x fill price over open positions.
+      capital: 'deployed_capital' in r
+        ? (r.deployed_capital ?? '-')
+        : (r['Total_Capital'] ?? r.TotalCapital ?? r.total_capital ?? r.capital ?? r.cash_balance ?? r.portfolio_cash_balance ?? '-'),
+      fillPrice: 'fill_price' in r,
+      deployedCapital: 'deployed_capital' in r,
       return_pct: r['Return(%)'] ?? r.Return ?? r.return_pct ?? r.return ?? '-',
       simulation: typeof simRaw === 'boolean'
         ? simRaw
