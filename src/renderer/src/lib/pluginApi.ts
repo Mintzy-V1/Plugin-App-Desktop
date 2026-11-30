@@ -320,6 +320,18 @@ export const pluginApi = {
     return api.post(`${getBase()}/${sessionId}/exit-symbol/${symbol}`);
   },
 
+  /** The engine's health and working orders (lib/engineState). */
+  getEngineState(sessionId: string) {
+    return api.get<Record<string, unknown>>(`${getBase()}/${sessionId}/engine-state`, { timeout: 12000 });
+  },
+
+  /** One-click control on the running engine: cancel_order, pause, resume, exit_urgent, adopt, mark_closed, preflight. */
+  engineControl(sessionId: string, action: string, body: Record<string, unknown> = {}) {
+    return api.post<{ success: boolean; message?: string; queued?: boolean }>(
+      `${getBase()}/${sessionId}/control/${action}`, body, { timeout: 20000 },
+    );
+  },
+
   getActiveSession() {
     return api.get<{ success: boolean; session: TradingSession | null }>(`${getBase()}/trading/active-session`);
   },

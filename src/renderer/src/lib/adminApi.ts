@@ -381,6 +381,12 @@ export const adminApi = {
       { apiKey },
     );
   },
+  /** One-click engine control on a user's session; needs the account's own API key. */
+  engineControl(sessionId: string, action: string, body: Record<string, unknown>, apiKey: string) {
+    return adminHttp.post<{ success: boolean; message?: string; queued?: boolean }>(
+      `/sessions/${enc(sessionId)}/control/${enc(action)}`, { ...body, apiKey }, { timeout: 20000 },
+    );
+  },
   listKeys() {
     return adminHttp.get<{ success: boolean; keys: AdminKey[] }>('/keys');
   },
@@ -429,6 +435,7 @@ export function createAdminSessionSource(broker: AdminBroker | null | undefined)
     getPyramidPnl: (sessionId) => adminHttp.get<Record<string, unknown>>(path(sessionId, '/pyramid-pnl')),
     getExitedSymbols: (sessionId) => adminHttp.get(path(sessionId, '/exited-symbols')),
     getSessionEvents: (sessionId, since) => adminHttp.get(path(sessionId, '/events'), { params: { since: since || undefined } }),
+    getEngineState: (sessionId) => adminHttp.get(path(sessionId, '/engine-state'), { timeout: 12000 }),
     supportsPyramidPnl: () => pyramid,
     supportsExitedSymbols: () => pyramid,
     viewOnly: true,
