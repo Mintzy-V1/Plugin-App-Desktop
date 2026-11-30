@@ -111,6 +111,9 @@ export default function LiveSessionDashboard({ sessionId, initialStatus, initial
   const [connected, setConnected] = useState(true);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [confirming, setConfirming] = useState<'stop' | 'cancel' | null>(null);
+  // Per-stock exit (owner of a live session): the symbol awaiting confirmation, and those in flight
+  const [exitAsk, setExitAsk] = useState<{ symbol: string; qty: number } | null>(null);
+  const [exiting, setExiting] = useState<ReadonlySet<string>>(() => new Set());
   const [stopping, setStopping] = useState(false);
   const [cancellingSchedule, setCancellingSchedule] = useState(false);
   const [downloading, setDownloading] = useState(false);
@@ -396,6 +399,28 @@ export default function LiveSessionDashboard({ sessionId, initialStatus, initial
     }
   };
 
+  // One stock: the engine cancels its working orders, then squares it off.
+  // The rest of the session keeps running.
+  const handleExitSymbol = async (symbol: string) => {
+    if (!canControl || readOnly) return;
+    setExitAsk(null);
+    setExiting((prev) => new Set(prev).add(symbol));
+    try {
+      const res = await pluginApi.exitSymbol(sessionId, symbol);
+      const msg = (res?.data as { message?: string } | undefined)?.message;
+      toast.success(msg ? `${symbol}: ${msg}` : `Exit sent for ${symbol}`);
+      void fetchDashboard();
+    } catch (err: any) {
+      toast.error(pluginErrorMessage(err, `Could not exit ${symbol}. The position may still be open.`));
+    } finally {
+      setExiting((prev) => {
+        const next = new Set(prev);
+        next.delete(symbol);
+        return next;
+      });
+    }
+  };
+
   const handleCancelSchedule = async () => {
     if (!canControl) return;
     setCancellingSchedule(true);
@@ -597,6 +622,10 @@ export default function LiveSessionDashboard({ sessionId, initialStatus, initial
           logRows={logs}
           liveStartedAtMs={liveStartedAtMs}
           readOnly={readOnly}
+          onExitSymbol={canControl && !readOnly && isLiveSessionStatus(effectiveStatus) && liveStartedAtMs != null
+            ? (symbol, qty) => setExitAsk({ symbol, qty })
+            : undefined}
+          exitingSymbols={exiting}
           simCloseRows={displayLogs
             .filter((row) => isSimCloseIstLog(row.timeMs))
             .map((row) => ({ symbol: row.symbol, pnl: row.pnl }))}
@@ -752,6 +781,17 @@ export default function LiveSessionDashboard({ sessionId, initialStatus, initial
         busy={stopping || cancellingSchedule}
         onConfirm={() => (confirming === 'cancel' ? handleCancelSchedule() : handleStop())}
         onCancel={() => { if (!stopping && !cancellingSchedule) setConfirming(null); }} />
+
+      <ConfirmDialog open={!!exitAsk}
+        title={exitAsk ? `Exit ${exitAsk.symbol}?` : 'Exit position?'}
+        description={exitAsk
+          ? `This squares off ${exitAsk.symbol} (${exitAsk.qty} shares) at the market now and cancels its working orders. It will not trade again this session. The other stocks keep running.`
+          : ''}
+        confirmLabel="Exit position"
+        tone="danger"
+        busy={false}
+        onConfirm={() => { if (exitAsk) void handleExitSymbol(exitAsk.symbol); }}
+        onCancel={() => setExitAsk(null)} />
     </div>
   );
 }
