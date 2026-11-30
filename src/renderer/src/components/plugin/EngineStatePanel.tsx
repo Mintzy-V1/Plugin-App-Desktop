@@ -127,7 +127,7 @@ export default function EngineStatePanel({ sessionId, runAction }: Props) {
               </button>
             ) : (
               <button type="button" className={btn} disabled={busy}
-                onClick={() => setAsk({ action: 'pause', title: 'Pause new entries?', description: 'No new entries, flips or additions. Open positions are still managed: stop loss, RMS and the 14:50 exit keep working.', label: 'Pause entries', tone: 'warning' })}>
+                onClick={() => setAsk({ action: 'pause', title: 'Pause new entries?', description: 'No new entries, flips or additions. Open positions are still managed: stop loss, RMS and the 15:00 exit keep working.', label: 'Pause entries', tone: 'warning' })}>
                 <Pause className="mr-1 inline h-3 w-3" aria-hidden="true" />Pause entries
               </button>
             )}
@@ -188,7 +188,7 @@ export default function EngineStatePanel({ sessionId, runAction }: Props) {
               <span className="flex-1" />
               {canAct && p.brokerQty !== 0 && (
                 <button type="button" className={dangerBtn} disabled={busy}
-                  onClick={() => setAsk({ action: 'adopt', body: { symbol: p.symbol }, title: `Let Mintzy manage ${p.symbol}?`, description: `Mintzy takes the broker's ${p.brokerQty} onto its books, so stop loss, RMS, Exit and the 14:50 exit cover it.`, label: 'Adopt broker qty', tone: 'danger' })}>
+                  onClick={() => setAsk({ action: 'adopt', body: { symbol: p.symbol }, title: `Let Mintzy manage ${p.symbol}?`, description: `Mintzy takes the broker's ${p.brokerQty} onto its books, so stop loss, RMS, Exit and the 15:00 exit cover it.`, label: 'Adopt broker qty', tone: 'danger' })}>
                   Adopt broker qty
                 </button>
               )}
