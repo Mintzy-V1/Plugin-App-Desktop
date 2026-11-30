@@ -62,6 +62,7 @@ import { pickCash, rememberBrokerCash } from '../../lib/brokerCash';
 
 import { lockReasonText, parseLockedOutSymbols, resolveLockedOut, type LockedOutSymbol } from '../../lib/lockedOut';
 import LivePnlPanel from './LivePnlPanel';
+import EngineStatePanel, { type EngineAction } from './EngineStatePanel';
 import TradeActionPill from './TradeActionPill';
 import { pluginErrorMessage } from '../../lib/pluginErrors';
 import type { TradingSession } from '../../lib/pluginApi';
@@ -78,11 +79,32 @@ interface Props {
   readOnly?: boolean;
   onStop: () => void;
   onConfigure: () => void;
+  /** Admin view: runs an engine action with the account owner's key (AdminSessionPage). */
+  engineAction?: (action: EngineAction, body?: Record<string, unknown>) => Promise<void>;
+}
+
+/** One-click options offered on a critical alert, by event code. */
+function alertActions(code: string, symbol?: string | null): Array<{ label: string; action: EngineAction; body?: Record<string, unknown>; tone?: 'danger' | 'default' }> {
+  if (code === 'PREFLIGHT_FAILED') return [{ label: 'Run the check again', action: 'preflight' }];
+  if (!symbol) return [];
+  if (code === 'EXIT_FAILED') {
+    return [
+      { label: `Exit ${symbol} now (wider price)`, action: 'exit_urgent', body: { symbol }, tone: 'danger' },
+      { label: 'I closed it at my broker', action: 'mark_closed', body: { symbol } },
+    ];
+  }
+  if (code === 'POSITION_NOT_OWNED') {
+    return [
+      { label: `Adopt the broker's ${symbol} and manage it`, action: 'adopt', body: { symbol }, tone: 'danger' },
+      { label: 'I closed it at my broker', action: 'mark_closed', body: { symbol } },
+    ];
+  }
+  return [];
 }
 
 type Tab = 'logs' | 'pnl' | 'alerts';
 
-export default function LiveSessionDashboard({ sessionId, initialStatus, initialFreeCash, readOnly = false, onStop, onConfigure }: Props) {
+export default function LiveSessionDashboard({ sessionId, initialStatus, initialFreeCash, readOnly = false, onStop, onConfigure, engineAction }: Props) {
   const toast = useToast();
   const source = useSessionDataSource();
   const canControl = !source.viewOnly;
@@ -421,6 +443,18 @@ export default function LiveSessionDashboard({ sessionId, initialStatus, initial
     }
   };
 
+  // Engine one-click controls: the owner directly, an admin with the owner's key (engineAction)
+  const ownerEngineAction = async (action: EngineAction, body?: Record<string, unknown>) => {
+    try {
+      const res = await pluginApi.engineControl(sessionId, action, body ?? {});
+      toast.success(res.data?.message || 'Done');
+      void fetchDashboard();
+    } catch (err: any) {
+      toast.error(pluginErrorMessage(err, 'The engine did not accept this action.'));
+    }
+  };
+  const runEngineAction = engineAction ?? (canControl && !readOnly ? ownerEngineAction : undefined);
+
   const handleCancelSchedule = async () => {
     if (!canControl) return;
     setCancellingSchedule(true);
@@ -580,6 +614,10 @@ export default function LiveSessionDashboard({ sessionId, initialStatus, initial
         </div>
       )}
 
+      {isLiveSessionStatus(effectiveStatus) && liveStartedAtMs != null && (
+        <EngineStatePanel sessionId={sessionId} runAction={runEngineAction} />
+      )}
+
       <div ref={setPositionsHost} />
       <Tabs label="Session data" value={tab} onChange={setTab} items={[{ id: 'logs', label: 'Trade logs' }, { id: 'pnl', label: 'Live P&L' }, { id: 'alerts', label: 'Notifications', count: unreadCount }]} />
 
@@ -607,17 +645,14 @@ export default function LiveSessionDashboard({ sessionId, initialStatus, initial
             sessionEvents.popup.count > 1 ? `${sessionEvents.popup.count} times` : null,
           ].filter(Boolean).join(' · ') || undefined}
           onClose={() => sessionEvents.dismiss(sessionEvents.popup!)}
-          actions={canControl && !readOnly && liveStartedAtMs != null && isLiveSessionStatus(effectiveStatus)
-            && sessionEvents.popup.symbol && /EXIT_FAILED|POSITION_NOT_OWNED/.test(sessionEvents.popup.code)
-            ? [{
-              label: `Exit ${sessionEvents.popup.symbol}`,
-              tone: "danger" as const,
+          actions={runEngineAction && isLiveSessionStatus(effectiveStatus)
+            ? alertActions(sessionEvents.popup.code, sessionEvents.popup.symbol).map((x) => ({
+              ...x,
               onClick: () => {
-                const sym = sessionEvents.popup!.symbol!;
                 sessionEvents.dismiss(sessionEvents.popup!);
-                setExitAsk({ symbol: sym, qty: 0 });
+                void runEngineAction(x.action, x.body);
               },
-            }]
+            }))
             : undefined}
           secondaryLabel="All notifications"
           onSecondary={() => { sessionEvents.markAllSeen(); setTab('alerts'); }}
