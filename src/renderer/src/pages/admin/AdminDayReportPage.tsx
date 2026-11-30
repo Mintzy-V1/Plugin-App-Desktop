@@ -1,0 +1,80 @@
+import { useEffect, useState } from 'react';
+import { adminApi, type DayReportSession } from '../../lib/adminApi';
+import { EmptyState, LoadError, Spinner, brokerLabel, inputClass } from './adminFormat';
+
+const todayIst = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+const money = (n: number) => `${n < 0 ? '−' : ''}₹${Math.abs(n).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+
+/**
+ * After the close: per live session, what filled, how far fills were from the
+ * bar price, what did not fill, how each stock was exited, the day's P&L, the
+ * alerts raised and every manual action. A row needing a look is outlined red.
+ */
+export default function AdminDayReportPage({ onOpenSession }: { onOpenSession: (id: string) => void }) {
+  const [date, setDate] = useState(todayIst);
+  const [rows, setRows] = useState<DayReportSession[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [tick, setTick] = useState(0);
+
+  useEffect(() => {
+    let alive = true;
+    setRows(null);
+    setFailed(false);
+    adminApi.getDayReport(date)
+      .then((res) => { if (alive) setRows(res.data.sessions || []); })
+      .catch(() => { if (alive) setFailed(true); });
+    return () => { alive = false; };
+  }, [date, tick]);
+
+  return (
+    <div className="page-stack">
+      <div className="flex items-center gap-2">
+        <label htmlFor="day-report-date" className="text-[12px] font-medium text-muted">Trading day</label>
+        <input id="day-report-date" type="date" value={date} max={todayIst()} onChange={(e) => setDate(e.target.value)} className={`${inputClass} w-auto`} />
+      </div>
+      {failed && <LoadError title="Could not load the day report" onRetry={() => setTick((n) => n + 1)} />}
+      {!failed && rows == null && <div className="flex items-center gap-2 py-10 text-sm text-muted"><Spinner /> Loading…</div>}
+      {rows && rows.length === 0 && <EmptyState title="No live trading on this day" />}
+      {rows?.map((s) => {
+        const attention = s.alerts.critical > 0 || s.orders.notFilled > 0 || (s.slippage.worstBps ?? 0) > 50;
+        return (
+          <div key={s.sessionId} className={`rounded-xl border bg-surface p-4 shadow-sm ${attention ? 'border-loss/40' : 'border-line'}`}>
+            <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+              <button type="button" onClick={() => onOpenSession(s.sessionId)} className="text-[15px] font-semibold text-ink hover:underline">
+                {s.account || 'Unknown account'}
+              </button>
+              <span className="text-[12px] text-muted">{s.broker ? brokerLabel(s.broker as never) : '—'}</span>
+              <span className="flex-1" />
+              <span className={`font-mono text-[15px] font-semibold ${s.realizedPnl >= 0 ? 'text-gain' : 'text-loss'}`}>{money(s.realizedPnl)}</span>
+            </div>
+            <div className="mt-3 grid gap-3 text-[12px] sm:grid-cols-4">
+              <div><p className="text-muted">Orders</p><p className="font-semibold">{s.orders.filled} filled · {s.orders.partial} partly · <span className={s.orders.notFilled ? 'text-loss' : ''}>{s.orders.notFilled} not filled</span></p></div>
+              <div><p className="text-muted">Slippage vs bar</p><p className="font-semibold">{s.slippage.avgBps == null ? '—' : `avg ${s.slippage.avgBps} bps · worst ${s.slippage.worstBps} bps (${s.slippage.worst})`}</p></div>
+              <div><p className="text-muted">Alerts</p><p className="font-semibold"><span className={s.alerts.critical ? 'text-loss' : ''}>{s.alerts.critical} critical</span> · {s.alerts.error} errors · {s.alerts.warning} warnings</p>
+                {Object.keys(s.alerts.codes).length > 0 && <p className="mt-0.5 text-muted">{Object.entries(s.alerts.codes).map(([c, n]) => `${c} ×${n}`).join(', ')}</p>}</div>
+              <div><p className="text-muted">Manual actions</p><p className="font-semibold">{s.manualActions.length || 'None'}</p>
+                {s.manualActions.map((m, i) => <p key={i} className="text-muted">{String(m.at).slice(11, 16)} {m.by}: {m.action.replace(/_/g, ' ')} {m.detail ?? ''}</p>)}</div>
+            </div>
+            {s.exits.length > 0 && (
+              <table className="mt-3 w-full text-[12px]">
+                <thead className="text-left text-muted"><tr><th className="py-1">Exit</th><th>Side</th><th className="text-right">Qty</th><th className="text-right">Price</th><th>Reason</th><th className="text-right">P&amp;L</th></tr></thead>
+                <tbody>
+                  {s.exits.map((x, i) => (
+                    <tr key={i} className="border-t border-line">
+                      <td className="py-1 font-semibold">{x.symbol} <span className="font-normal text-muted">{String(x.at).slice(11, 16)}</span></td>
+                      <td>{x.side ?? '—'}</td>
+                      <td className="text-right font-mono">{x.qty}</td>
+                      <td className="text-right font-mono">{x.price ?? '—'}</td>
+                      <td>{(x.reason ?? '').replace(/_/g, ' ').toLowerCase()}</td>
+                      <td className={`text-right font-mono ${x.realizedPnl >= 0 ? 'text-gain' : 'text-loss'}`}>{money(x.realizedPnl)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}

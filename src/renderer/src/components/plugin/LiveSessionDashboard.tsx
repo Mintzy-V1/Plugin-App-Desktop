@@ -62,6 +62,9 @@ import { pickCash, rememberBrokerCash } from '../../lib/brokerCash';
 
 import { lockReasonText, parseLockedOutSymbols, resolveLockedOut, type LockedOutSymbol } from '../../lib/lockedOut';
 import LivePnlPanel from './LivePnlPanel';
+import EngineStatePanel, { type EngineAction } from './EngineStatePanel';
+import OrderTimelineDialog from './OrderTimelineDialog';
+import { buildOrderTimeline } from '../../lib/orderTimeline';
 import TradeActionPill from './TradeActionPill';
 import { pluginErrorMessage } from '../../lib/pluginErrors';
 import type { TradingSession } from '../../lib/pluginApi';
@@ -78,11 +81,32 @@ interface Props {
   readOnly?: boolean;
   onStop: () => void;
   onConfigure: () => void;
+  /** Admin view: runs an engine action with the account owner's key (AdminSessionPage). */
+  engineAction?: (action: EngineAction, body?: Record<string, unknown>) => Promise<void>;
+}
+
+/** One-click options offered on a critical alert, by event code. */
+function alertActions(code: string, symbol?: string | null): Array<{ label: string; action: EngineAction; body?: Record<string, unknown>; tone?: 'danger' | 'default' }> {
+  if (code === 'PREFLIGHT_FAILED') return [{ label: 'Run the check again', action: 'preflight' }];
+  if (!symbol) return [];
+  if (code === 'EXIT_FAILED') {
+    return [
+      { label: `Exit ${symbol} now (wider price)`, action: 'exit_urgent', body: { symbol }, tone: 'danger' },
+      { label: 'I closed it at my broker', action: 'mark_closed', body: { symbol } },
+    ];
+  }
+  if (code === 'POSITION_NOT_OWNED') {
+    return [
+      { label: `Adopt the broker's ${symbol} and manage it`, action: 'adopt', body: { symbol }, tone: 'danger' },
+      { label: 'I closed it at my broker', action: 'mark_closed', body: { symbol } },
+    ];
+  }
+  return [];
 }
 
 type Tab = 'logs' | 'pnl' | 'alerts';
 
-export default function LiveSessionDashboard({ sessionId, initialStatus, initialFreeCash, readOnly = false, onStop, onConfigure }: Props) {
+export default function LiveSessionDashboard({ sessionId, initialStatus, initialFreeCash, readOnly = false, onStop, onConfigure, engineAction }: Props) {
   const toast = useToast();
   const source = useSessionDataSource();
   const canControl = !source.viewOnly;
@@ -114,6 +138,8 @@ export default function LiveSessionDashboard({ sessionId, initialStatus, initial
   // Per-stock exit (owner of a live session): the symbol awaiting confirmation, and those in flight
   const [exitAsk, setExitAsk] = useState<{ symbol: string; qty: number } | null>(null);
   const [exiting, setExiting] = useState<ReadonlySet<string>>(() => new Set());
+  // Order timeline for one stock (click its name in the trade log)
+  const [timelineSymbol, setTimelineSymbol] = useState<string | null>(null);
   const [stopping, setStopping] = useState(false);
   const [cancellingSchedule, setCancellingSchedule] = useState(false);
   const [downloading, setDownloading] = useState(false);
@@ -421,6 +447,18 @@ export default function LiveSessionDashboard({ sessionId, initialStatus, initial
     }
   };
 
+  // Engine one-click controls: the owner directly, an admin with the owner's key (engineAction)
+  const ownerEngineAction = async (action: EngineAction, body?: Record<string, unknown>) => {
+    try {
+      const res = await pluginApi.engineControl(sessionId, action, body ?? {});
+      toast.success(res.data?.message || 'Done');
+      void fetchDashboard();
+    } catch (err: any) {
+      toast.error(pluginErrorMessage(err, 'The engine did not accept this action.'));
+    }
+  };
+  const runEngineAction = engineAction ?? (canControl && !readOnly ? ownerEngineAction : undefined);
+
   const handleCancelSchedule = async () => {
     if (!canControl) return;
     setCancellingSchedule(true);
@@ -580,6 +618,10 @@ export default function LiveSessionDashboard({ sessionId, initialStatus, initial
         </div>
       )}
 
+      {isLiveSessionStatus(effectiveStatus) && liveStartedAtMs != null && (
+        <EngineStatePanel sessionId={sessionId} runAction={runEngineAction} />
+      )}
+
       <div ref={setPositionsHost} />
       <Tabs label="Session data" value={tab} onChange={setTab} items={[{ id: 'logs', label: 'Trade logs' }, { id: 'pnl', label: 'Live P&L' }, { id: 'alerts', label: 'Notifications', count: unreadCount }]} />
 
@@ -607,6 +649,15 @@ export default function LiveSessionDashboard({ sessionId, initialStatus, initial
             sessionEvents.popup.count > 1 ? `${sessionEvents.popup.count} times` : null,
           ].filter(Boolean).join(' · ') || undefined}
           onClose={() => sessionEvents.dismiss(sessionEvents.popup!)}
+          actions={runEngineAction && isLiveSessionStatus(effectiveStatus)
+            ? alertActions(sessionEvents.popup.code, sessionEvents.popup.symbol).map((x) => ({
+              ...x,
+              onClick: () => {
+                sessionEvents.dismiss(sessionEvents.popup!);
+                void runEngineAction(x.action, x.body);
+              },
+            }))
+            : undefined}
           secondaryLabel="All notifications"
           onSecondary={() => { sessionEvents.markAllSeen(); setTab('alerts'); }}
         />
@@ -738,7 +789,11 @@ export default function LiveSessionDashboard({ sessionId, initialStatus, initial
                             </div>
                           </td>
                           <td className="px-3.5 py-2 font-semibold">
-                            {log.symbol}
+                            <button type="button" onClick={() => setTimelineSymbol(String(log.symbol))}
+                              title={`${log.symbol}: orders and alerts today`}
+                              className="font-semibold hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 rounded">
+                              {log.symbol}
+                            </button>
                             {log.lockedOut && log.lockMessage && (
                               <p className="mt-0.5 max-w-[18rem] whitespace-normal text-[11px] font-medium leading-snug text-attention">
                                 {log.lockMessage}
@@ -782,10 +837,16 @@ export default function LiveSessionDashboard({ sessionId, initialStatus, initial
         onConfirm={() => (confirming === 'cancel' ? handleCancelSchedule() : handleStop())}
         onCancel={() => { if (!stopping && !cancellingSchedule) setConfirming(null); }} />
 
+      {timelineSymbol && (
+        <OrderTimelineDialog symbol={timelineSymbol}
+          items={buildOrderTimeline(timelineSymbol, logs, sessionEvents.events)}
+          onClose={() => setTimelineSymbol(null)} />
+      )}
+
       <ConfirmDialog open={!!exitAsk}
         title={exitAsk ? `Exit ${exitAsk.symbol}?` : 'Exit position?'}
         description={exitAsk
-          ? `This squares off ${exitAsk.symbol} (${exitAsk.qty} shares) at the market now and cancels its working orders. It will not trade again this session. The other stocks keep running.`
+          ? `This squares off ${exitAsk.symbol}${exitAsk.qty > 0 ? ` (${exitAsk.qty} shares)` : ""} at the market now and cancels its working orders. It will not trade again this session. The other stocks keep running.`
           : ''}
         confirmLabel="Exit position"
         tone="danger"

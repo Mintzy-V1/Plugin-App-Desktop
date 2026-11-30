@@ -22,6 +22,8 @@ export interface SessionDataSource {
   getExitedSymbols: PluginApi['getExitedSymbols'];
   /** Error events: plain for the owner, raw for admins. `since` polls only what changed. */
   getSessionEvents: (sessionId: string, since?: string | null) => Promise<{ data: unknown }>;
+  /** The engine's health and working orders (lib/engineState). */
+  getEngineState: (sessionId: string) => Promise<{ data: unknown }>;
   supportsPyramidPnl: () => boolean;
   supportsExitedSymbols: () => boolean;
   /** Viewer can't act on the session: hides stop, cancel-schedule, configure and CSV controls. */
@@ -41,6 +43,7 @@ export const ownerSessionDataSource: SessionDataSource = {
   getPyramidPnl: (sessionId) => pluginApi.getPyramidPnl(sessionId),
   getExitedSymbols: (sessionId) => pluginApi.getExitedSymbols(sessionId),
   getSessionEvents: (sessionId, since) => pluginApi.getSessionEvents(sessionId, since),
+  getEngineState: (sessionId) => pluginApi.getEngineState(sessionId),
   supportsPyramidPnl,
   supportsExitedSymbols,
   viewOnly: false,

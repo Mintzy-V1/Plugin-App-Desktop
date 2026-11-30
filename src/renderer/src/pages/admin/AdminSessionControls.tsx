@@ -49,7 +49,7 @@ function positionsFromLivePnl(raw: unknown): OpenPosition[] {
   return out.sort((a, b) => Number(b.qty != null) - Number(a.qty != null) || a.symbol.localeCompare(b.symbol));
 }
 
-function controlErrorMessage(err: unknown, fallback: string): string {
+export function controlErrorMessage(err: unknown, fallback: string): string {
   const status = (err as { response?: { status?: number } })?.response?.status;
   if (status === 403) return 'That API key does not belong to this account.';
   if (status === 429) return 'Too many wrong API keys. Try again in 15 minutes.';
