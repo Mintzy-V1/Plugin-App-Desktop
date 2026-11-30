@@ -50,6 +50,10 @@ interface Props {
   simCloseRows?: Array<{ symbol: string; pnl: string | number }>;
   /** Ended session: its P&L no longer changes, so poll rarely. */
   readOnly?: boolean;
+  /** Owner of a live session: an Exit button on each open position. */
+  onExitSymbol?: (symbol: string, qty: number) => void;
+  /** Symbols with an exit request in flight (button shows busy). */
+  exitingSymbols?: ReadonlySet<string>;
 }
 
 function TickerPhaseBadge({ phase }: { phase: 'live' | 'simulation' }) {
@@ -74,7 +78,7 @@ function TickerPhaseBadge({ phase }: { phase: 'live' | 'simulation' }) {
 }
 
 
-export default function LivePnlPanel({ sessionId, logRows, liveStartedAtMs, simCloseRows, readOnly = false, summaryHost, positionsHost }: Props) {
+export default function LivePnlPanel({ sessionId, logRows, liveStartedAtMs, simCloseRows, readOnly = false, summaryHost, positionsHost, onExitSymbol, exitingSymbols }: Props) {
   const source = useSessionDataSource();
   const pyramidFlow = source.supportsPyramidPnl();
   const [totalPnl, setTotalPnl] = useState(0);
@@ -415,9 +419,13 @@ export default function LivePnlPanel({ sessionId, logRows, liveStartedAtMs, simC
               const inScope = selectedSet == null || selectedSet.has(sym);
               const solo = selectedSet?.size === 1 && selectedSet.has(sym);
               const phase = tickerPhaseFor(sym, tickerPhases, pyramidFlow);
+              const openQty = Math.abs(Number(data.qty ?? 0));
+              const canExit = !!onExitSymbol && !stopped && phase === 'live'
+                && Number.isFinite(openQty) && openQty > 0;
+              const exiting = exitingSymbols?.has(sym) ?? false;
               return (
+                <div key={sym} className="flex items-stretch gap-1.5">
                 <button
-                  key={sym}
                   type="button"
                   onClick={() => {
                     if (solo) setSelectedTickers(null);
@@ -453,6 +461,19 @@ export default function LivePnlPanel({ sessionId, logRows, liveStartedAtMs, simC
                     {formatMoney(total)}
                   </p>
                 </button>
+                {canExit && (
+                  <button
+                    type="button"
+                    onClick={() => onExitSymbol!(sym, openQty)}
+                    disabled={exiting}
+                    aria-label={`Exit ${sym}`}
+                    title={`Square off ${sym} (${openQty} shares) now`}
+                    className="shrink-0 rounded-xl border border-loss/25 bg-loss-soft px-3 text-[12px] font-semibold text-loss transition-colors hover:bg-loss-soft focus:outline-none focus-visible:ring-2 focus-visible:ring-loss/40 disabled:opacity-50"
+                  >
+                    {exiting ? 'Exiting…' : 'Exit'}
+                  </button>
+                )}
+                </div>
               );
             })}
           </div>
