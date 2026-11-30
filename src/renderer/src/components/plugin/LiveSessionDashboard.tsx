@@ -63,6 +63,8 @@ import { pickCash, rememberBrokerCash } from '../../lib/brokerCash';
 import { lockReasonText, parseLockedOutSymbols, resolveLockedOut, type LockedOutSymbol } from '../../lib/lockedOut';
 import LivePnlPanel from './LivePnlPanel';
 import EngineStatePanel, { type EngineAction } from './EngineStatePanel';
+import OrderTimelineDialog from './OrderTimelineDialog';
+import { buildOrderTimeline } from '../../lib/orderTimeline';
 import TradeActionPill from './TradeActionPill';
 import { pluginErrorMessage } from '../../lib/pluginErrors';
 import type { TradingSession } from '../../lib/pluginApi';
@@ -136,6 +138,8 @@ export default function LiveSessionDashboard({ sessionId, initialStatus, initial
   // Per-stock exit (owner of a live session): the symbol awaiting confirmation, and those in flight
   const [exitAsk, setExitAsk] = useState<{ symbol: string; qty: number } | null>(null);
   const [exiting, setExiting] = useState<ReadonlySet<string>>(() => new Set());
+  // Order timeline for one stock (click its name in the trade log)
+  const [timelineSymbol, setTimelineSymbol] = useState<string | null>(null);
   const [stopping, setStopping] = useState(false);
   const [cancellingSchedule, setCancellingSchedule] = useState(false);
   const [downloading, setDownloading] = useState(false);
@@ -785,7 +789,11 @@ export default function LiveSessionDashboard({ sessionId, initialStatus, initial
                             </div>
                           </td>
                           <td className="px-3.5 py-2 font-semibold">
-                            {log.symbol}
+                            <button type="button" onClick={() => setTimelineSymbol(String(log.symbol))}
+                              title={`${log.symbol}: orders and alerts today`}
+                              className="font-semibold hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 rounded">
+                              {log.symbol}
+                            </button>
                             {log.lockedOut && log.lockMessage && (
                               <p className="mt-0.5 max-w-[18rem] whitespace-normal text-[11px] font-medium leading-snug text-attention">
                                 {log.lockMessage}
@@ -828,6 +836,12 @@ export default function LiveSessionDashboard({ sessionId, initialStatus, initial
         busy={stopping || cancellingSchedule}
         onConfirm={() => (confirming === 'cancel' ? handleCancelSchedule() : handleStop())}
         onCancel={() => { if (!stopping && !cancellingSchedule) setConfirming(null); }} />
+
+      {timelineSymbol && (
+        <OrderTimelineDialog symbol={timelineSymbol}
+          items={buildOrderTimeline(timelineSymbol, logs, sessionEvents.events)}
+          onClose={() => setTimelineSymbol(null)} />
+      )}
 
       <ConfirmDialog open={!!exitAsk}
         title={exitAsk ? `Exit ${exitAsk.symbol}?` : 'Exit position?'}

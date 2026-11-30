@@ -387,6 +387,10 @@ export const adminApi = {
       `/sessions/${enc(sessionId)}/control/${enc(action)}`, { ...body, apiKey }, { timeout: 20000 },
     );
   },
+  /** Post-market report for one IST day (YYYY-MM-DD). */
+  getDayReport(date: string) {
+    return adminHttp.get<{ success: boolean; date: string; sessions: DayReportSession[] }>('/reports/day', { params: { date } });
+  },
   listKeys() {
     return adminHttp.get<{ success: boolean; keys: AdminKey[] }>('/keys');
   },
@@ -440,4 +444,17 @@ export function createAdminSessionSource(broker: AdminBroker | null | undefined)
     supportsExitedSymbols: () => pyramid,
     viewOnly: true,
   };
+}
+
+/** One live session in the admin day report (gateway modules/admin/services/dayReport.service.js). */
+export interface DayReportSession {
+  sessionId: string;
+  account: string | null;
+  broker: string | null;
+  orders: { filled: number; partial: number; notFilled: number };
+  slippage: { avgBps: number | null; worstBps: number | null; worst: string | null; n: number };
+  exits: Array<{ symbol: string; qty: number; price: number | null; reason: string | null; side: string | null; realizedPnl: number; at: string }>;
+  realizedPnl: number;
+  alerts: { critical: number; error: number; warning: number; info: number; codes: Record<string, number> };
+  manualActions: Array<{ at: string; by: string; action: string; detail: string | null }>;
 }
