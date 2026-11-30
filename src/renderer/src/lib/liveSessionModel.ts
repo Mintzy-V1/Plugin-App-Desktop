@@ -68,6 +68,8 @@ export interface TradeLogRow {
   fillPrice?: boolean;
   /** `capital` is shares x fill price over open positions (`deployed_capital`). */
   deployedCapital?: boolean;
+  /** Exit rows: the side of the exit order (`exit_side`), e.g. Sell for closing a long. */
+  exitSide?: string;
 }
 
 /** Engine logs often use naive IST wall times (`YYYY-MM-DD HH:mm:ss`). */
@@ -472,6 +474,7 @@ export function fillMissingLogFields(row: TradeLogRow, fallback?: TradeLogRow | 
     }
     if (next[flag]) keepOwn.add(key);
   }
+  if (!next.exitSide && fallback.exitSide) next.exitSide = fallback.exitSide;
   if (!next.lockedOut && fallback.lockedOut) {
     next.lockedOut = true;
     next.lockReason = fallback.lockReason;
@@ -620,6 +623,7 @@ export function normalizeLogs(raw: unknown): TradeLogRow[] {
         : (r['Total_Capital'] ?? r.TotalCapital ?? r.total_capital ?? r.capital ?? r.cash_balance ?? r.portfolio_cash_balance ?? '-'),
       fillPrice: 'fill_price' in r,
       deployedCapital: 'deployed_capital' in r,
+      ...(r.is_exit_row && isBuySellTone(r.exit_side) ? { exitSide: formatTradeLabel(r.exit_side).label } : {}),
       return_pct: r['Return(%)'] ?? r.Return ?? r.return_pct ?? r.return ?? '-',
       simulation: typeof simRaw === 'boolean'
         ? simRaw
@@ -988,7 +992,9 @@ export function applySymbolExitDisplay(
     return { ...row, signal, action: 'Hit RMS', change: '-' };
   }
   const manual = row.manualExit || textIsClientManualExit(row) || (ex != null && isManualSymbolExit(ex) && !rms);
-  const inverted = (prior ? closingSideFromPrior(prior) : null)
+  // The engine's own exit side wins: the row before may be an order that never filled.
+  const inverted = row.exitSide
+    ?? (prior ? closingSideFromPrior(prior) : null)
     ?? invertBuySell(ex?.entry_side)
     ?? invertBuySell(prior?.signal)
     ?? invertBuySell(prior?.action)
@@ -1141,7 +1147,7 @@ export function presentExitRows(logs: TradeLogRow[]): TradeLogRow[] {
       return row;
     }
     const prior = key ? lastSide.get(key) : undefined;
-    const signal = prior ? (invertBuySell(prior) ?? '—') : '—';
+    const signal = row.exitSide ?? (prior ? (invertBuySell(prior) ?? '—') : '—');
     return {
       ...row,
       manualExit: manual || undefined,

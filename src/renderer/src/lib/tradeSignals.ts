@@ -50,6 +50,12 @@ export function formatTradeLabel(raw: string | number | null | undefined): { lab
     return { label: 'Sell', tone: 'sell' };
   }
 
+  // The engine marks a cycle row once its order is finished at the broker.
+  if (/^not filled/.test(n)) return { label: 'Not filled', tone: 'neutral' };
+  if (/^partly filled/.test(n)) {
+    const m = n.match(/^partly filled (\d+) of (\d+)/);
+    return { label: m ? `Partly filled ${m[1]}/${m[2]}` : 'Partly filled', tone: 'filled' };
+  }
   if (/pending/.test(n) || /order sent/.test(n)) {
     return { label: 'Order Sent', tone: 'sent' };
   }
