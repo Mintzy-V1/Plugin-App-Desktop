@@ -7,6 +7,7 @@ import AdminAccountsPage from './AdminAccountsPage';
 import AdminSessionPage from './AdminSessionPage';
 import AdminKeysPage from './AdminKeysPage';
 import AdminSignalPyramidPage from './AdminSignalPyramidPage';
+import AdminDayReportPage from './AdminDayReportPage';
 import AdminAuditPage from './AdminAuditPage';
 import SettingsPage from '../SettingsPage';
 import { ErrorBoundary } from '../../components/ui/ErrorBoundary';
@@ -15,6 +16,7 @@ import { LoadError } from './adminFormat';
 const VIEW_META: Record<AdminNavItem, { title: string; subtitle: string }> = {
   live: { title: 'Live sessions', subtitle: 'Every account trading, simulating or scheduled right now' },
   accounts: { title: 'Accounts', subtitle: 'All Mintzy accounts and their sessions' },
+  report: { title: 'Day report', subtitle: 'After the close: fills, slippage, unfilled orders, exits, alerts and manual actions per session' },
   pyramid: { title: 'Signal pyramid', subtitle: 'Which symbols the signal service pyramided each day, and with how much capital' },
   keys: { title: 'Admin keys', subtitle: 'Create and revoke per-admin keys' },
   audit: { title: 'Audit log', subtitle: 'Who viewed what, and when' },
@@ -71,6 +73,8 @@ export default function AdminApp() {
     content = <AdminLivePage onOpenSession={setSessionId} />;
   } else if (activeView === 'accounts') {
     content = <AdminAccountsPage userId={userId} onOpenUser={setUserId} onBack={() => setUserId(null)} onOpenSession={setSessionId} />;
+  } else if (activeView === 'report') {
+    content = <AdminDayReportPage onOpenSession={setSessionId} />;
   } else if (activeView === 'pyramid') {
     content = <AdminSignalPyramidPage />;
   } else if (activeView === 'keys') {

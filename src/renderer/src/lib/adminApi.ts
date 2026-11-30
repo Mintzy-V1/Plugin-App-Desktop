@@ -381,6 +381,16 @@ export const adminApi = {
       { apiKey },
     );
   },
+  /** One-click engine control on a user's session; needs the account's own API key. */
+  engineControl(sessionId: string, action: string, body: Record<string, unknown>, apiKey: string) {
+    return adminHttp.post<{ success: boolean; message?: string; queued?: boolean }>(
+      `/sessions/${enc(sessionId)}/control/${enc(action)}`, { ...body, apiKey }, { timeout: 20000 },
+    );
+  },
+  /** Post-market report for one IST day (YYYY-MM-DD). */
+  getDayReport(date: string) {
+    return adminHttp.get<{ success: boolean; date: string; sessions: DayReportSession[] }>('/reports/day', { params: { date } });
+  },
   listKeys() {
     return adminHttp.get<{ success: boolean; keys: AdminKey[] }>('/keys');
   },
@@ -429,8 +439,22 @@ export function createAdminSessionSource(broker: AdminBroker | null | undefined)
     getPyramidPnl: (sessionId) => adminHttp.get<Record<string, unknown>>(path(sessionId, '/pyramid-pnl')),
     getExitedSymbols: (sessionId) => adminHttp.get(path(sessionId, '/exited-symbols')),
     getSessionEvents: (sessionId, since) => adminHttp.get(path(sessionId, '/events'), { params: { since: since || undefined } }),
+    getEngineState: (sessionId) => adminHttp.get(path(sessionId, '/engine-state'), { timeout: 12000 }),
     supportsPyramidPnl: () => pyramid,
     supportsExitedSymbols: () => pyramid,
     viewOnly: true,
   };
+}
+
+/** One live session in the admin day report (gateway modules/admin/services/dayReport.service.js). */
+export interface DayReportSession {
+  sessionId: string;
+  account: string | null;
+  broker: string | null;
+  orders: { filled: number; partial: number; notFilled: number };
+  slippage: { avgBps: number | null; worstBps: number | null; worst: string | null; n: number };
+  exits: Array<{ symbol: string; qty: number; price: number | null; reason: string | null; side: string | null; realizedPnl: number; at: string }>;
+  realizedPnl: number;
+  alerts: { critical: number; error: number; warning: number; info: number; codes: Record<string, number> };
+  manualActions: Array<{ at: string; by: string; action: string; detail: string | null }>;
 }

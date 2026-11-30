@@ -4,7 +4,10 @@ import { adminApi, createAdminSessionSource, type AdminAccount, type AdminBroker
 import { SessionDataSourceProvider } from '../../lib/sessionDataSource';
 import { isTerminalSessionStatus } from '../../lib/sessionStatus';
 import LiveSessionDashboard from '../../components/plugin/LiveSessionDashboard';
-import AdminSessionControls from './AdminSessionControls';
+import AdminSessionControls, { controlErrorMessage } from './AdminSessionControls';
+import AdminEngineKeyDialog from './AdminEngineKeyDialog';
+import { useToast } from '../../components/ui/Toast';
+import type { EngineAction } from '../../components/plugin/EngineStatePanel';
 import { EmptyState, PhaseBadge, Spinner, brokerLabel, formatDateTime, secondaryButtonClass } from './adminFormat';
 
 interface Loaded {
@@ -67,6 +70,29 @@ export default function AdminSessionPage({ sessionId, backLabel, onBack, onOpenU
     return () => clearInterval(id);
   }, [running]);
 
+  // Engine actions from the dashboard: ask for the owner's API key, then run (AdminEngineKeyDialog)
+  const toast = useToast();
+  const [engineAsk, setEngineAsk] = useState<{ action: EngineAction; body?: Record<string, unknown>; done: () => void } | null>(null);
+  const [engineBusy, setEngineBusy] = useState(false);
+  const [engineError, setEngineError] = useState('');
+  const askEngineAction = (action: EngineAction, body?: Record<string, unknown>) =>
+    new Promise<void>((resolve) => { setEngineError(''); setEngineAsk({ action, body, done: resolve }); });
+  const runEngineAction = async (apiKey: string) => {
+    if (!engineAsk) return;
+    setEngineBusy(true);
+    setEngineError('');
+    try {
+      const res = await adminApi.engineControl(sessionId, engineAsk.action, engineAsk.body ?? {}, apiKey);
+      toast.success(res.data?.message || 'Done');
+      engineAsk.done();
+      setEngineAsk(null);
+    } catch (err) {
+      setEngineError(controlErrorMessage(err, 'The engine did not accept this action.'));
+    } finally {
+      setEngineBusy(false);
+    }
+  };
+
   return (
     <div className="page-stack">
       <div className="flex flex-wrap items-center gap-2">
@@ -86,6 +112,17 @@ export default function AdminSessionPage({ sessionId, backLabel, onBack, onOpenU
           </span>
         )}
       </div>
+
+      {engineAsk && (
+        <AdminEngineKeyDialog
+          title={`Run "${engineAsk.action.replace(/_/g, ' ')}"${engineAsk.body?.symbol ? ` for ${engineAsk.body.symbol}` : ''}?`}
+          account={data?.user ? data.user.name || data.user.email : 'this account'}
+          busy={engineBusy}
+          error={engineError}
+          onSubmit={(key) => { void runEngineAction(key); }}
+          onCancel={() => { engineAsk.done(); setEngineAsk(null); }}
+        />
+      )}
 
       {refreshFailed && (
         <p role="status" className="rounded-xl border border-attention/25 bg-attention-soft px-4 py-2 text-[12px] text-attention">
@@ -136,6 +173,7 @@ export default function AdminSessionPage({ sessionId, backLabel, onBack, onOpenU
               readOnly={isTerminalSessionStatus(data.session.status)}
               onStop={noop}
               onConfigure={noop}
+              engineAction={controllable ? askEngineAction : undefined}
             />
           </SessionDataSourceProvider>
         </>
