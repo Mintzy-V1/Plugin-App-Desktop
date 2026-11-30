@@ -1,6 +1,15 @@
 import { useRef, useState } from 'react';
 import { AlertOctagon, AlertTriangle, Check, Copy } from 'lucide-react';
 import { useDialogFocus } from './useDialogFocus';
+import { useAlarm } from './useAlarm';
+
+export interface AlertAction {
+  label: string;
+  onClick: () => void;
+  /** danger: the loss-limiting action (Exit, Cancel); default: neutral */
+  tone?: 'danger' | 'default';
+  disabled?: boolean;
+}
 
 interface Props {
   open: boolean;
@@ -17,20 +26,29 @@ interface Props {
   /** Optional second button, e.g. open the Notifications tab */
   secondaryLabel?: string;
   onSecondary?: () => void;
+  /** One-click options for this situation (e.g. Exit this stock, Cancel order) */
+  actions?: AlertAction[];
 }
 
-/** A single-acknowledgement popup for something the user must know about. */
+/**
+ * A popup for something the user must know about.
+ *
+ * Critical (money at risk: an exit failed, a position Mintzy does not own, the
+ * broker logged out) covers the whole window, beeps every 8 s and closes only on
+ * an explicit acknowledgement, never on a click outside or Escape.
+ */
 export default function AlertDialog({
-  open, tone, title, message, action, reference, meta, onClose, secondaryLabel, onSecondary,
+  open, tone, title, message, action, reference, meta, onClose, secondaryLabel, onSecondary, actions,
 }: Props) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const okRef = useRef<HTMLButtonElement>(null);
   const [copied, setCopied] = useState(false);
-  useDialogFocus(open, dialogRef, okRef, onClose);
+  const critical = tone === 'critical';
+  useDialogFocus(open, dialogRef, okRef, onClose, !critical);
+  useAlarm(open && critical);
 
   if (!open) return null;
 
-  const critical = tone === 'critical';
   const Icon = critical ? AlertOctagon : AlertTriangle;
 
   const copyReference = async () => {
@@ -46,8 +64,8 @@ export default function AlertDialog({
 
   return (
     <div
-      className="animate-fade-in fixed inset-0 z-50 flex items-center justify-center bg-overlay p-4 backdrop-blur-sm"
-      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
+      className={`animate-fade-in fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-sm ${critical ? 'bg-loss/30' : 'bg-overlay'}`}
+      onMouseDown={(e) => { if (!critical && e.target === e.currentTarget) onClose(); }}
     >
       <div
         ref={dialogRef}
@@ -55,7 +73,7 @@ export default function AlertDialog({
         aria-modal="true"
         aria-labelledby="alert-dialog-title"
         aria-describedby="alert-dialog-message"
-        className={`animate-scale-in w-full max-w-md rounded-xl border bg-surface p-5 shadow-xl ${critical ? 'border-loss/20' : 'border-attention/20'}`}
+        className={`animate-scale-in w-full rounded-xl border bg-surface p-5 shadow-xl ${critical ? 'max-w-lg border-2 border-loss/60' : 'max-w-md border-attention/20'}`}
       >
         <div className="flex items-start gap-3">
           <span className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${critical ? 'bg-loss-soft text-loss' : 'bg-attention-soft text-attention'}`}>
@@ -84,6 +102,23 @@ export default function AlertDialog({
             )}
           </div>
         </div>
+        {actions && actions.length > 0 && (
+          <div className="mt-4 flex flex-wrap gap-2">
+            {actions.map((a) => (
+              <button
+                key={a.label}
+                type="button"
+                onClick={a.onClick}
+                disabled={a.disabled}
+                className={`rounded-lg px-3 py-2 text-sm font-semibold transition-colors focus:outline-none focus-visible:ring-2 disabled:opacity-50 ${a.tone === 'danger'
+                  ? 'bg-loss-action text-on-primary hover:brightness-95 focus-visible:ring-loss/40'
+                  : 'border border-line text-secondary hover:bg-subtle focus-visible:ring-brand'}`}
+              >
+                {a.label}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="mt-5 flex gap-2.5">
           {secondaryLabel && onSecondary && (
             <button
@@ -100,7 +135,7 @@ export default function AlertDialog({
             onClick={onClose}
             className={`flex-1 rounded-lg px-3 py-2 text-sm font-semibold transition-colors focus:outline-none focus-visible:ring-2 ${critical ? 'bg-loss-soft text-loss hover:brightness-95 focus-visible:ring-loss' : 'bg-attention-soft text-attention hover:brightness-95 focus-visible:ring-attention'}`}
           >
-            OK, got it
+            {critical ? "I've seen this" : 'OK, got it'}
           </button>
         </div>
       </div>

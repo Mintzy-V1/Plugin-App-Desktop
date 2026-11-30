@@ -607,6 +607,18 @@ export default function LiveSessionDashboard({ sessionId, initialStatus, initial
             sessionEvents.popup.count > 1 ? `${sessionEvents.popup.count} times` : null,
           ].filter(Boolean).join(' · ') || undefined}
           onClose={() => sessionEvents.dismiss(sessionEvents.popup!)}
+          actions={canControl && !readOnly && liveStartedAtMs != null && isLiveSessionStatus(effectiveStatus)
+            && sessionEvents.popup.symbol && /EXIT_FAILED|POSITION_NOT_OWNED/.test(sessionEvents.popup.code)
+            ? [{
+              label: `Exit ${sessionEvents.popup.symbol}`,
+              tone: "danger" as const,
+              onClick: () => {
+                const sym = sessionEvents.popup!.symbol!;
+                sessionEvents.dismiss(sessionEvents.popup!);
+                setExitAsk({ symbol: sym, qty: 0 });
+              },
+            }]
+            : undefined}
           secondaryLabel="All notifications"
           onSecondary={() => { sessionEvents.markAllSeen(); setTab('alerts'); }}
         />
@@ -785,7 +797,7 @@ export default function LiveSessionDashboard({ sessionId, initialStatus, initial
       <ConfirmDialog open={!!exitAsk}
         title={exitAsk ? `Exit ${exitAsk.symbol}?` : 'Exit position?'}
         description={exitAsk
-          ? `This squares off ${exitAsk.symbol} (${exitAsk.qty} shares) at the market now and cancels its working orders. It will not trade again this session. The other stocks keep running.`
+          ? `This squares off ${exitAsk.symbol}${exitAsk.qty > 0 ? ` (${exitAsk.qty} shares)` : ""} at the market now and cancels its working orders. It will not trade again this session. The other stocks keep running.`
           : ''}
         confirmLabel="Exit position"
         tone="danger"
