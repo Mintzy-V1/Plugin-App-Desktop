@@ -13,9 +13,15 @@ function firstString(...candidates: unknown[]): string {
   return '';
 }
 
+/** An HTML page (a proxy or server error page), never a message for the user. */
+function isHtml(value: unknown): boolean {
+  return typeof value === 'string' && /<!doctype html|<html[\s>]|<\/?(head|body|pre|title)>/i.test(value);
+}
+
 function extractRawMessage(err: unknown): { raw: string; status?: number } {
   const anyErr = err as any;
-  const data = anyErr?.response?.data;
+  const body = anyErr?.response?.data;
+  const data = isHtml(body) ? undefined : body;
   const status = anyErr?.response?.status as number | undefined;
 
   const raw = firstString(
@@ -36,6 +42,7 @@ function extractRawMessage(err: unknown): { raw: string; status?: number } {
 function looksTechnical(message: string): boolean {
   const lower = message.toLowerCase();
   return (
+    isHtml(message) ||
     /plugin request failed|plugin returned status|request failed with status code|status code \d{3}|econnrefused|enotfound|econnreset|etimedout|net::|axioserror|httperror|sha512|latest\.yml|stack trace|at\s+\S+\s+\(|mongodb|cast to objectid|validationerror|syntaxerror|typeerror|referenceerror|cannot read propert|undefined is not|internal server error|bad gateway|gateway timeout/i.test(
       lower,
     )
