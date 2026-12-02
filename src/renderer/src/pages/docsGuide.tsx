@@ -200,11 +200,11 @@ export function buildGuide(broker: BrokerType, linked: boolean): { name: string;
         ]
       : isFivePaisa
         ? [
-            ['User Key', 'From xstream.5paisa.com: your API app (non-algo) shows it. Not your Mintzy key.'],
+            ['User Key', 'From xstream.5paisa.com: your API app (non-algo) shows it. 5paisa’s docs also call it the App Key. Not your Mintzy key.'],
             ['Client Code', 'Your 5paisa client code.'],
             ['Encryption Key', 'From the same Xstream app page. Use the eye icon to check it.'],
             ['User ID (Xstream app)', 'The app\'s User ID from the same page (not your client code).'],
-            ['PIN (next screen)', 'Your 5paisa login PIN, entered with the TOTP. Used for this login only; Mintzy never stores it.'],
+            ['PIN (next screen)', 'The 6-digit PIN you log in to 5paisa with (sometimes called MPIN), entered with the TOTP. Used for this login only; Mintzy never stores it.'],
           ]
       : isFirstock
         ? [
@@ -263,7 +263,7 @@ export function buildGuide(broker: BrokerType, linked: boolean): { name: string;
             <li>Internet access to Mintzy and to {name}.</li>
           </ul>
           <Danger>
-            <p>The Mintzy key and {name} password are secrets. Do not share them. Logging out removes the Mintzy key from this computer. It does not flatten open positions at {name}.</p>
+            <p>{isFivePaisa ? 'The Mintzy key and your 5paisa PIN, User Key and Encryption Key are secrets.' : `The Mintzy key and ${name} password are secrets.`} Do not share them. Logging out removes the Mintzy key from this computer. It does not flatten open positions at {name}.</p>
           </Danger>
         </>
       ),
