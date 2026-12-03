@@ -71,7 +71,7 @@ export function EquityHero({ stats, loading, monthlyPnl, cash, equity, figuresLo
         <div>
           <p className="text-xs font-medium text-muted">Net P&amp;L · all time</p>
           {loading && !stats ? <div className="mt-3 h-10 w-48 animate-pulse rounded bg-subtle" /> : (
-            <p className={`mt-2 whitespace-nowrap font-semibold leading-none tracking-tight ${inr(total, { decimals: 0 }).length > 13 ? 'text-[1.75rem]' : 'text-[2.5rem]'} ${toneClass(total)}`}>{inr(total, { decimals: 0 })}</p>
+            <p className={`mt-2 whitespace-nowrap font-semibold leading-none tracking-tight ${inr(total, { decimals: 0 }).length > 11 ? 'text-[1.75rem]' : 'text-[2.5rem]'} ${toneClass(total)}`}>{inr(total, { decimals: 0 })}</p>
           )}
           {stats?.overallReturnPct != null && (
             <p className="mt-3 flex flex-wrap items-center gap-2 text-xs text-secondary">

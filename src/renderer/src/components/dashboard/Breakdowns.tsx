@@ -73,7 +73,7 @@ export function WeekdayBreakdown({ stats, loading }: { stats: PerformanceStats |
   const best = days.reduce<typeof days[number] | null>((b, d) => (d.avgPnl != null && (!b || d.avgPnl > (b.avgPnl ?? -Infinity)) ? d : b), null);
   return (
     <Panel title="By weekday" caption={best?.avgPnl != null && best.avgPnl > 0 ? `${best.label} is your strongest day on average` : 'Average P&L per weekday'}>
-      {days.every((d) => !d.days) ? <ChartEmpty height={200} message={loading ? 'Loading weekdays…' : 'Weekday patterns appear after a week of trading.'} /> : (
+      {days.every((d) => !d.days) ? <ChartEmpty height={200} message={loading && !stats ? 'Loading weekdays…' : 'Weekday patterns appear after a week of trading.'} /> : (
         <ul className="space-y-3.5">
           {days.map((d) => (
             <li key={d.label} className="grid grid-cols-[2.25rem_1fr_4.5rem] items-center gap-3 text-xs">
