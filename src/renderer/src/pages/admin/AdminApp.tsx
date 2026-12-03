@@ -98,7 +98,7 @@ export default function AdminApp() {
             </span>
           }
         />
-        <main className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+        <main className="relative min-h-0 min-w-0 flex-1 overflow-y-auto">
           <div key={`${activeView}:${userId ?? ''}:${sessionId ?? ''}`} className="page-pad mx-auto w-full max-w-6xl">
             <ErrorBoundary fallback={(reset) => <LoadError title="This view hit unexpected data and could not be shown" onRetry={reset} />}>
               {content}

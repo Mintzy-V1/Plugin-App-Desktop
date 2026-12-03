@@ -61,7 +61,7 @@ function AuthenticatedApp({ sidebarPinned, onToggleSidebar }: AuthenticatedAppPr
             {activeView === 'plugin' ? (
               <PluginPage initialSession={pluginSession} />
             ) : (
-              <div className="h-full overflow-y-auto">
+              <div className="relative h-full overflow-y-auto">
                 <div className={`page-pad mx-auto w-full ${PANE_WIDTH[activeView]}`}>
                   {activeView === 'dashboard' && (
                     <DashboardPage
