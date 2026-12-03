@@ -45,9 +45,9 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="flex min-h-screen bg-canvas text-ink">
+    <div className="flex h-screen bg-canvas text-ink">
       <BrandPanel />
-      <main className="flex min-w-0 flex-1 flex-col px-6 py-8 sm:px-12">
+      <main className="flex min-w-0 flex-1 flex-col overflow-y-auto px-6 py-8 sm:px-12">
         <img src="./Mintzy%20Bars%20Full%20Lockup%20Green.png" alt="Mintzy" className="h-9 w-auto self-start object-contain" />
         <div className="mx-auto flex w-full max-w-[400px] flex-1 flex-col justify-center py-10">
           <p className="mb-5 text-[11px] font-semibold uppercase tracking-[0.2em] text-muted">{adminMode ? 'Mintzy administration' : 'Your Mintzy workspace'}</p>

@@ -66,7 +66,7 @@ function AccountList({ onOpenUser }: { onOpenUser: (userId: string) => void }) {
       {data && data.users.length === 0 && <EmptyState title="No accounts found" />}
 
       {data && data.users.length > 0 && <DataTable caption="Accounts" minWidth={720} rows={data.users} rowKey={u => u._id} columns={[
-        { id: 'account', header: 'Account', cell: u => <div><button type="button" onClick={() => onOpenUser(u._id)} className="rounded-sm font-semibold text-ink hover:text-brand hover:underline">{u.name}</button><p className="mt-1 text-xs text-muted">{u.email}</p></div> },
+        { id: 'account', header: 'Account', cell: u => <div><button type="button" onClick={() => onOpenUser(u._id)} className="rounded-sm text-left font-semibold text-ink hover:text-brand hover:underline">{u.name}</button><p className="mt-1 text-xs text-muted">{u.email}</p></div> },
         { id: 'broker', header: 'Broker', cell: u => brokerLabel(u.broker) },
         { id: 'sessions', header: 'Sessions', align: 'right', cell: u => u.session_count },
         { id: 'live', header: 'Live now', align: 'right', cell: u => <span className={u.live_session_count ? 'font-semibold text-gain' : 'text-muted'}>{u.live_session_count}</span> },
@@ -126,7 +126,7 @@ function AccountDetail({ userId, onBack, onOpenSession }: { userId: string; onBa
           {view === 'sessions' && data.sessions.length > 0 && <>
             <input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search strategy, session or status…" aria-label="Search account sessions" className={`${inputClass} w-full`} />
             <div><DataTable caption="Account sessions" rows={pagination.rows} rowKey={s => s._id} minWidth={680} emptyTitle="No sessions match this search" columns={[
-              { id:'started',header:'Started · IST',cell:s => s.python_session_id ? <button type="button" onClick={() => onOpenSession(s.python_session_id)} className="rounded-sm font-medium text-ink hover:text-brand hover:underline">{formatDateTime(s.created_at)}</button> : formatDateTime(s.created_at) },
+              { id:'started',header:'Started · IST',cell:s => s.python_session_id ? <button type="button" onClick={() => onOpenSession(s.python_session_id)} className="whitespace-nowrap rounded-sm text-left font-medium text-ink hover:text-brand hover:underline">{formatDateTime(s.created_at)}</button> : formatDateTime(s.created_at) },
               { id:'strategy',header:'Strategy',cell:s => s.configuration_name || '—' },
               { id:'status',header:'Status',cell:s => <div className="flex flex-wrap items-center gap-2">{sessionStatusLabel(s.status)}{['live','simulation'].includes(s.phase) && ['trading_active','running','started','active','simulation_active'].includes(s.status) && <PhaseBadge phase={s.phase} />}</div> },
               { id:'session',header:'Session ID',cell:s => <span className="font-mono text-xs text-muted">{s.python_session_id || '—'}</span> },

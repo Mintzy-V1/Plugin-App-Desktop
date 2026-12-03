@@ -124,7 +124,7 @@ export function PnlCalendar({ stats }: { stats: PerformanceStats | null }) {
         {cells.map((key, i) => {
           if (!key) return <span key={`pad-${i}`} />;
           const d = byDate.get(key);
-          const depth = d ? 0.18 + 0.62 * Math.min(1, Math.abs(d.pnl) / scale) : 0;
+          const depth = d ? 0.15 + 0.35 * Math.min(1, Math.abs(d.pnl) / scale) : 0;
           const label = d ? `${key}: ${inr(d.pnl)}` : `${key}: no trading`;
           return (
             <div

@@ -11,7 +11,7 @@ function Pair({ label, best, worst }: { label: string; best?: NamedAmount | null
         {kind === 'best' ? 'Best' : 'Worst'}
       </p>
       <p className={`mt-1 truncate text-sm font-semibold tabular-nums ${item ? toneClass(item.value) : 'text-muted'}`}>{item ? inr(item.value, { decimals: 0 }) : '—'}</p>
-      <p className="truncate text-[11px] text-secondary">{item?.label ?? (kind === 'best' ? 'No gain yet' : 'No loss yet')}</p>
+      <p className="truncate text-[11px] text-secondary" title={item?.label}>{item?.label ?? (kind === 'best' ? 'No gain yet' : 'No loss yet')}</p>
     </div>
   );
   return (

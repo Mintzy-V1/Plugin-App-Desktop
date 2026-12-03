@@ -80,7 +80,7 @@ export default function AdminAuditPage() {
       <div className="flex flex-wrap items-end gap-2">
         <div>
           <label htmlFor="audit-who" className="block text-[11px] font-medium text-muted">Admin</label>
-          <select id="audit-who" value={who} onChange={(e) => resetPage(setWho)(e.target.value)} className={`${inputClass} mt-1`}>
+          <select id="audit-who" value={who} onChange={(e) => resetPage(setWho)(e.target.value)} className={`${inputClass} mt-1 max-w-64`}>
             <option value="">Everyone</option>
             <option value="master">Master key</option>
             {keys.map((k) => <option key={k._id} value={k._id}>{k.name}{k.revokedAt ? ' (revoked)' : ''}</option>)}

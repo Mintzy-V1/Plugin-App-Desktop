@@ -51,7 +51,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
           const { icon: Icon, iconClass } = KIND_STYLES[t.kind];
           return (
             <div key={t.id} role="status"
-              className="animate-toast-in pointer-events-auto flex items-start gap-3 rounded-xl border border-line bg-surface px-4 py-3 shadow-lg shadow-ink">
+              className="animate-toast-in pointer-events-auto flex items-start gap-3 rounded-xl border border-line bg-surface px-4 py-3 shadow-lg">
               <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${iconClass}`} />
               <p className="min-w-0 flex-1 text-sm font-medium text-secondary">{t.message}</p>
               <button onClick={() => dismiss(t.id)} aria-label="Dismiss notification"

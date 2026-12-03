@@ -40,7 +40,7 @@ export default function AdminDayReportPage({ onOpenSession }: { onOpenSession: (
         return (
           <div key={s.sessionId} className={`rounded-xl border bg-surface p-4 shadow-sm ${attention ? 'border-loss/40' : 'border-line'}`}>
             <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-              <button type="button" onClick={() => onOpenSession(s.sessionId)} className="text-[15px] font-semibold text-ink hover:underline">
+              <button type="button" onClick={() => onOpenSession(s.sessionId)} className="text-left text-[15px] font-semibold text-ink hover:underline">
                 {s.account || 'Unknown account'}
               </button>
               <span className="text-[12px] text-muted">{s.broker ? brokerLabel(s.broker as never) : '—'}</span>
@@ -51,26 +51,28 @@ export default function AdminDayReportPage({ onOpenSession }: { onOpenSession: (
               <div><p className="text-muted">Orders</p><p className="font-semibold">{s.orders.filled} filled · {s.orders.partial} partly · <span className={s.orders.notFilled ? 'text-loss' : ''}>{s.orders.notFilled} not filled</span></p></div>
               <div><p className="text-muted">Slippage vs bar</p><p className="font-semibold">{s.slippage.avgBps == null ? '—' : `avg ${s.slippage.avgBps} bps · worst ${s.slippage.worstBps} bps (${s.slippage.worst})`}</p></div>
               <div><p className="text-muted">Alerts</p><p className="font-semibold"><span className={s.alerts.critical ? 'text-loss' : ''}>{s.alerts.critical} critical</span> · {s.alerts.error} errors · {s.alerts.warning} warnings</p>
-                {Object.keys(s.alerts.codes).length > 0 && <p className="mt-0.5 text-muted">{Object.entries(s.alerts.codes).map(([c, n]) => `${c} ×${n}`).join(', ')}</p>}</div>
+                {Object.keys(s.alerts.codes).length > 0 && <p className="mt-0.5 break-words text-muted">{Object.entries(s.alerts.codes).map(([c, n]) => `${c} ×${n}`).join(', ')}</p>}</div>
               <div><p className="text-muted">Manual actions</p><p className="font-semibold">{s.manualActions.length || 'None'}</p>
-                {s.manualActions.map((m, i) => <p key={i} className="text-muted">{String(m.at).slice(11, 16)} {m.by}: {m.action.replace(/_/g, ' ')} {m.detail ?? ''}</p>)}</div>
+                {s.manualActions.map((m, i) => <p key={i} className="break-words text-muted">{String(m.at).slice(11, 16)} {m.by}: {m.action.replace(/_/g, ' ')} {m.detail ?? ''}</p>)}</div>
             </div>
             {s.exits.length > 0 && (
-              <table className="mt-3 w-full text-[12px]">
-                <thead className="text-left text-muted"><tr><th className="py-1">Exit</th><th>Side</th><th className="text-right">Qty</th><th className="text-right">Price</th><th>Reason</th><th className="text-right">P&amp;L</th></tr></thead>
+              <div className="mt-3 overflow-x-auto">
+              <table className="w-full text-[12px]">
+                <thead className="text-left text-muted"><tr><th className="py-1 pr-3">Exit</th><th className="pr-3">Side</th><th className="pr-3 text-right">Qty</th><th className="pr-3 text-right">Price</th><th className="pr-3">Reason</th><th className="text-right">P&amp;L</th></tr></thead>
                 <tbody>
                   {s.exits.map((x, i) => (
                     <tr key={i} className="border-t border-line">
-                      <td className="py-1 font-semibold">{x.symbol} <span className="font-normal text-muted">{String(x.at).slice(11, 16)}</span></td>
-                      <td>{x.side ?? '—'}</td>
-                      <td className="text-right font-mono">{x.qty}</td>
-                      <td className="text-right font-mono">{x.price ?? '—'}</td>
-                      <td>{(x.reason ?? '').replace(/_/g, ' ').toLowerCase()}</td>
-                      <td className={`text-right font-mono ${x.realizedPnl >= 0 ? 'text-gain' : 'text-loss'}`}>{money(x.realizedPnl)}</td>
+                      <td className="py-1 pr-3 font-semibold">{x.symbol} <span className="font-normal text-muted">{String(x.at).slice(11, 16)}</span></td>
+                      <td className="pr-3">{x.side ?? '—'}</td>
+                      <td className="pr-3 text-right font-mono">{x.qty}</td>
+                      <td className="pr-3 text-right font-mono">{x.price ?? '—'}</td>
+                      <td className="pr-3">{(x.reason ?? '').replace(/_/g, ' ').toLowerCase()}</td>
+                      <td className={`whitespace-nowrap text-right font-mono ${x.realizedPnl >= 0 ? 'text-gain' : 'text-loss'}`}>{money(x.realizedPnl)}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
+              </div>
             )}
           </div>
         );

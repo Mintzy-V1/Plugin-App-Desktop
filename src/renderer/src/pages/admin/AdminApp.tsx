@@ -93,7 +93,7 @@ export default function AdminApp() {
           title={sessionId ? 'Session' : meta.title}
           subtitle={sessionId ? 'Session overview · actions require the account key' : meta.subtitle}
           trailing={
-            <span className="rounded-md bg-subtle px-2 py-1 text-[11px] font-medium text-secondary">
+            <span title={admin.name} className="max-w-48 truncate rounded-md bg-subtle px-2 py-1 text-[11px] font-medium text-secondary">
               Signed in as {admin.name}
             </span>
           }

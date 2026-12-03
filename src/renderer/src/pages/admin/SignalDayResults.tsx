@@ -31,7 +31,7 @@ function Stat({ label, value, note }: { label: string; value: number | null; not
 function Delivery({ d, showErrors }: { d: SignalDelivery; showErrors: boolean }) {
   const statuses = Object.keys(d.counts).sort((a, b) => STATUS_ORDER.indexOf(a) - STATUS_ORDER.indexOf(b));
   return (
-    <div className="rounded-lg border border-line px-4 py-3">
+    <div className="min-w-0 rounded-lg border border-line px-4 py-3">
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-semibold capitalize text-ink">{d.dest}</span>
         {d.dry_run === true && <StatusPill tone="neutral">Dry run · nothing really sent</StatusPill>}
@@ -47,7 +47,8 @@ function Delivery({ d, showErrors }: { d: SignalDelivery; showErrors: boolean })
         </span>
       </div>
       {d.issues.length > 0 && (
-        <table className="mt-3 w-full text-left text-xs tabular-nums">
+        <div className="mt-3 overflow-x-auto">
+        <table className="w-full text-left text-xs tabular-nums">
           <caption className="sr-only">Signals {d.dest} may not have acted on</caption>
           <thead className="text-[10px] uppercase tracking-wider text-muted">
             <tr><th className="py-1 pr-3 font-semibold">Symbol</th><th className="py-1 pr-3 font-semibold">Signal</th><th className="py-1 pr-3 font-semibold">Outcome</th><th className="py-1 pr-3 font-semibold">HTTP</th>{showErrors && <th className="py-1 font-semibold">Response</th>}</tr>
@@ -64,6 +65,7 @@ function Delivery({ d, showErrors }: { d: SignalDelivery; showErrors: boolean })
             ))}
           </tbody>
         </table>
+        </div>
       )}
     </div>
   );
@@ -78,7 +80,8 @@ function SentSignals({ signals, dryRun }: { signals: SignalSentSignal[]; dryRun:
   return (
     <div className="mt-5">
       <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted">Signals sent</p>
-      <table className="mt-2 w-full text-left text-xs tabular-nums">
+      <div className="mt-2 overflow-x-auto">
+      <table className="w-full text-left text-xs tabular-nums">
         <caption className="sr-only">Signals the destinations were sent this day</caption>
         <thead className="text-[10px] uppercase tracking-wider text-muted">
           <tr><th className="py-1 pr-3 font-semibold">Time (IST)</th><th className="py-1 pr-3 font-semibold">Symbol</th><th className="py-1 pr-3 font-semibold">Signal</th><th className="py-1 pr-3 text-right font-semibold">Shares</th><th className="py-1 pr-3 text-right font-semibold">Price</th><th className="py-1 font-semibold">Destinations</th></tr>
@@ -94,7 +97,7 @@ function SentSignals({ signals, dryRun }: { signals: SignalSentSignal[]; dryRun:
               <td className="py-1.5">
                 {s.delivery.map((d) => (
                   <span key={d.dest} title={d.status ? help(d.status) : undefined}
-                    className={`mr-3 capitalize ${!d.status || PROBLEM_STATUSES.has(d.status) ? 'text-attention' : ''}`}>
+                    className={`mr-3 whitespace-nowrap capitalize ${!d.status || PROBLEM_STATUSES.has(d.status) ? 'text-attention' : ''}`}>
                     {d.dest} · {dryRun.has(d.dest) ? 'dry run' : d.status ?? '—'}
                   </span>
                 ))}
@@ -103,6 +106,7 @@ function SentSignals({ signals, dryRun }: { signals: SignalSentSignal[]; dryRun:
           ))}
         </tbody>
       </table>
+      </div>
     </div>
   );
 }
@@ -133,7 +137,7 @@ export function SignalDayResultsCard({ results, isToday, full }: { results: Sign
           {results.source === 'backfill' && ' · backfilled'}
         </p>
       </div>
-      <div className={`mt-4 grid gap-6 ${split ? 'sm:grid-cols-3' : 'sm:grid-cols-1'}`}>
+      <div className={`mt-4 grid gap-6 ${split ? 'lg:grid-cols-3' : ''}`}>
         {split && <Stat label="Afternoon P&L" value={results.afternoon_pnl} note="The pyramided names, from 13:00: what was published" />}
         {split && <Stat label="Morning P&L" value={results.morning_pnl} note="Paper run before 13:00, never published" />}
         <Stat label="Full day" value={results.full_day_pnl} note={split ? 'Morning + afternoon' : 'Rank-threshold day: no afternoon split'} />

@@ -151,7 +151,7 @@ export default function EngineStatePanel({ sessionId, runAction }: Props) {
                 return (
                   <tr key={o.orderId} className="border-t border-line">
                     <td className="py-1.5 pr-3 font-semibold">{o.symbol}</td>
-                    <td className="pr-3 font-mono text-muted" title={o.orderId}>{o.actionType.replace(/_/g, ' ').toLowerCase()}</td>
+                    <td className="whitespace-nowrap pr-3 font-mono text-muted" title={o.orderId}>{o.actionType.replace(/_/g, ' ').toLowerCase()}</td>
                     <td className="pr-3">{o.side}</td>
                     <td className="pr-3 text-right font-mono">{o.qty}</td>
                     <td className="pr-3 text-right font-mono">{o.filled}</td>

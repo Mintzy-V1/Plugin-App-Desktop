@@ -192,8 +192,8 @@ function SymbolDetail({ symbol, onClose }: { symbol: SignalPyramidSymbol; onClos
         <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 text-[13px] md:grid-cols-3 xl:grid-cols-4">
           {rows.map(([label, value]) => (
             <div key={label} className="min-w-0">
-              <dt className="truncate text-[11px] text-muted">{label}</dt>
-              <dd className="mt-0.5 truncate tabular-nums text-ink">{value}</dd>
+              <dt title={label} className="truncate text-[11px] text-muted">{label}</dt>
+              <dd title={typeof value === 'string' ? value : undefined} className="mt-0.5 truncate tabular-nums text-ink">{value}</dd>
             </div>
           ))}
         </dl>

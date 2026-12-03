@@ -73,7 +73,7 @@ export default function AlertDialog({
         aria-modal="true"
         aria-labelledby="alert-dialog-title"
         aria-describedby="alert-dialog-message"
-        className={`animate-scale-in w-full rounded-xl border bg-surface p-5 shadow-xl ${critical ? 'max-w-lg border-2 border-loss/60' : 'max-w-md border-attention/20'}`}
+        className={`animate-scale-in max-h-full w-full overflow-y-auto rounded-xl border bg-surface p-5 shadow-xl ${critical ? 'max-w-lg border-2 border-loss/60' : 'max-w-md border-attention/20'}`}
       >
         <div className="flex items-start gap-3">
           <span className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${critical ? 'bg-loss-soft text-loss' : 'bg-attention-soft text-attention'}`}>
@@ -82,7 +82,7 @@ export default function AlertDialog({
           <div className="min-w-0 flex-1">
             <h3 id="alert-dialog-title" className="text-[15px] font-semibold text-ink">{title}</h3>
             {meta && <p className="mt-0.5 text-[11px] font-medium uppercase tracking-wide text-muted">{meta}</p>}
-            <p id="alert-dialog-message" className="mt-2 text-sm leading-relaxed text-secondary">{message}</p>
+            <p id="alert-dialog-message" className="mt-2 break-words text-sm leading-relaxed text-secondary">{message}</p>
             {action && (
               <div className="mt-3 rounded-lg bg-subtle px-3 py-2">
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">What you can do</p>

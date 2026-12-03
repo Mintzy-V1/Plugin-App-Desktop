@@ -412,7 +412,7 @@ export default function LivePnlPanel({ sessionId, logRows, liveStartedAtMs, simC
             No ticker results yet.
           </p>
         ) : (
-          <div className="grid gap-2 sm:grid-cols-2">
+          <div className="grid gap-2 @min-[640px]:grid-cols-2">
             {tickerList.map(([sym, data]) => {
               const total = Number(data.realized_pnl ?? 0) + Number(data.unrealized_pnl ?? 0);
               const positive = total >= 0;
@@ -424,7 +424,7 @@ export default function LivePnlPanel({ sessionId, logRows, liveStartedAtMs, simC
                 && Number.isFinite(openQty) && openQty > 0;
               const exiting = exitingSymbols?.has(sym) ?? false;
               return (
-                <div key={sym} className="flex items-stretch gap-1.5">
+                <div key={sym} className="flex min-w-0 items-stretch gap-1.5">
                 <button
                   type="button"
                   onClick={() => {
@@ -432,7 +432,7 @@ export default function LivePnlPanel({ sessionId, logRows, liveStartedAtMs, simC
                     else setSelectedTickers([sym]);
                   }}
                   aria-pressed={solo}
-                  className={`flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-3 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 ${
+                  className={`flex w-full min-w-0 items-center justify-between gap-3 rounded-xl border px-3.5 py-3 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 ${
                     solo
                       ? 'border-brand/25 bg-info-soft'
                       : inScope
@@ -442,7 +442,7 @@ export default function LivePnlPanel({ sessionId, logRows, liveStartedAtMs, simC
                 >
                   <div className="min-w-0">
                     <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                      <p className="truncate text-[13px] font-semibold text-ink">{sym}</p>
+                      <p className="truncate text-[13px] font-semibold text-ink" title={sym}>{sym}</p>
                       <TickerPhaseBadge phase={phase} />
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-1.5">

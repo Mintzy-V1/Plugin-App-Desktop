@@ -244,7 +244,7 @@ export default function SavedStrategiesView({ sessionId, onUseConfig, onBack, qu
         </button>
       </div>
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
         <div className="space-y-3">
           <input type="search" aria-label="Search saved strategies" placeholder="Search strategy or symbol…" value={search} onChange={e => setSearch(e.target.value)} className="w-full rounded-lg border border-line bg-surface px-3 py-2.5 text-sm text-ink" />
           {loading ? (
@@ -285,8 +285,8 @@ export default function SavedStrategiesView({ sessionId, onUseConfig, onBack, qu
                   }`}
                 >
                   <div className="min-w-0">
-                    <p className={`truncate text-sm font-semibold ${isActive ? 'text-ink' : 'text-ink'}`}>{c.name}</p>
-                    <p className={`mt-0.5 line-clamp-2 text-xs ${isActive ? 'text-muted' : 'text-muted'}`}>
+                    <p className={`truncate text-sm font-semibold ${isActive ? 'text-ink' : 'text-ink'}`} title={c.name}>{c.name}</p>
+                    <p className={`mt-0.5 line-clamp-2 break-words text-xs ${isActive ? 'text-muted' : 'text-muted'}`}>
                       {c.description || 'No description'}
                     </p>
                     <div className={`mt-2.5 flex flex-wrap gap-1.5 text-[11px] font-semibold ${isActive ? 'text-muted' : 'text-secondary'}`}>
@@ -369,7 +369,7 @@ export default function SavedStrategiesView({ sessionId, onUseConfig, onBack, qu
               <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">
                 {editorMode === 'edit' ? 'Edit strategy' : editorMode === 'create' ? 'New strategy' : 'Editor'}
               </p>
-              <h3 tabIndex={-1} className="mt-0.5 truncate font-serif text-2xl text-ink">{editorTitle}</h3>
+              <h3 tabIndex={-1} className="mt-0.5 truncate font-serif text-2xl text-ink" title={editorTitle}>{editorTitle}</h3>
               <p className="mt-1 text-xs text-muted">
                 {editorMode === 'idle'
                   ? 'Select a saved strategy to view and edit it, or create a new one.'
