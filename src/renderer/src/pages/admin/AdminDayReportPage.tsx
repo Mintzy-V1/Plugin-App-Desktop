@@ -3,6 +3,13 @@ import { adminApi, type DayReportSession } from '../../lib/adminApi';
 import { EmptyState, LoadError, Spinner, brokerLabel, inputClass } from './adminFormat';
 
 const todayIst = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+/** HH:MM in IST: trade rows are already IST wall-clock strings; admin audit times are UTC instants. */
+const istTime = (at: unknown) => {
+  const s = String(at ?? '');
+  return /(Z|[+-]\d\d:?\d\d)$/.test(s)
+    ? new Date(s).toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    : s.slice(11, 16);
+};
 const money = (n: number) => `${n < 0 ? '−' : ''}₹${Math.abs(n).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 
 /**
@@ -53,7 +60,7 @@ export default function AdminDayReportPage({ onOpenSession }: { onOpenSession: (
               <div><p className="text-muted">Alerts</p><p className="font-semibold"><span className={s.alerts.critical ? 'text-loss' : ''}>{s.alerts.critical} critical</span> · {s.alerts.error} errors · {s.alerts.warning} warnings</p>
                 {Object.keys(s.alerts.codes).length > 0 && <p className="mt-0.5 break-words text-muted">{Object.entries(s.alerts.codes).map(([c, n]) => `${c} ×${n}`).join(', ')}</p>}</div>
               <div><p className="text-muted">Manual actions</p><p className="font-semibold">{s.manualActions.length || 'None'}</p>
-                {s.manualActions.map((m, i) => <p key={i} className="break-words text-muted">{String(m.at).slice(11, 16)} {m.by}: {m.action.replace(/_/g, ' ')} {m.detail ?? ''}</p>)}</div>
+                {s.manualActions.map((m, i) => <p key={i} className="break-words text-muted">{istTime(m.at)} {m.by}: {m.action.replace(/_/g, ' ')} {m.detail ?? ''}</p>)}</div>
             </div>
             {s.exits.length > 0 && (
               <div className="mt-3 overflow-x-auto">
@@ -62,7 +69,7 @@ export default function AdminDayReportPage({ onOpenSession }: { onOpenSession: (
                 <tbody>
                   {s.exits.map((x, i) => (
                     <tr key={i} className="border-t border-line">
-                      <td className="py-1 pr-3 font-semibold">{x.symbol} <span className="font-normal text-muted">{String(x.at).slice(11, 16)}</span></td>
+                      <td className="py-1 pr-3 font-semibold">{x.symbol} <span className="font-normal text-muted">{istTime(x.at)}</span></td>
                       <td className="pr-3">{x.side ?? '—'}</td>
                       <td className="pr-3 text-right font-mono">{x.qty}</td>
                       <td className="pr-3 text-right font-mono">{x.price ?? '—'}</td>

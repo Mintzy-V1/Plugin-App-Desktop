@@ -644,7 +644,7 @@ export function normalizeLogs(raw: unknown): TradeLogRow[] {
 }
 
 export function formatMoney(n: number) {
-  return `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return `${n < 0 ? '−' : ''}₹${Math.abs(n).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 export function formatLogDate(ms: number): string {

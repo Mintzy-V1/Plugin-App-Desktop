@@ -4,7 +4,7 @@ import { BROKERS } from '../../lib/brokers';
 
 export function formatMoney(n: number | null | undefined): string {
   if (n == null || !Number.isFinite(n)) return '—';
-  const sign = n < 0 ? '-' : '';
+  const sign = n < 0 ? '−' : '';
   return `${sign}₹${Math.abs(n).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 

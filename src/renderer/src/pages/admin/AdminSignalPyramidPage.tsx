@@ -64,7 +64,7 @@ const formatNumber = (n: number | null | undefined, digits = 2) =>
   n == null || !Number.isFinite(n) ? '—' : n.toLocaleString('en-IN', { maximumFractionDigits: digits });
 
 /** "₹1.60L" style, for the compact chips in the days list. */
-const formatLakh = (n: number) => (Math.abs(n) >= 100000 ? `₹${(n / 100000).toFixed(2)}L` : formatMoney(n));
+const formatLakh = (n: number) => (Math.abs(n) >= 100000 ? `${n < 0 ? '−' : ''}₹${(Math.abs(n) / 100000).toFixed(2)}L` : formatMoney(n));
 
 const formatDay = (date: string) =>
   new Date(`${date}T00:00:00+05:30`).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });

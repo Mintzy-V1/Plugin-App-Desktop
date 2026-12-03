@@ -8,14 +8,17 @@ import { useAdmin } from '../context/AdminContext';
 
 export default function LoginPage() {
   const { login } = useAuth();
-  const { adminLogin } = useAdmin();
+  const { adminLogin, expired, clearExpired } = useAdmin();
   // Hidden admin mode: Ctrl+Shift+A switches the form to take an admin or master key.
   // The gateway enforces all admin access; this only changes which login is called.
-  const [adminMode, setAdminMode] = useState(false);
+  // After an admin session expires, reopen in admin mode and say why.
+  const [adminMode, setAdminMode] = useState(expired);
   const [apiKey, setApiKey] = useState('');
   const [showKey, setShowKey] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(expired ? 'Your admin session has expired. Enter your admin key to sign in again.' : '');
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => { if (expired) clearExpired(); }, [expired, clearExpired]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {

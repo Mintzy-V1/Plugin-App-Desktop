@@ -133,7 +133,7 @@ export default function DashboardPage({ onOpenSession }: { onOpenSession?: (sess
   }, [fetchData]);
 
   const [perfStats, setPerfStats] = useState<PerformanceStats | null>(null);
-  const [statsLoading, setStatsLoading] = useState(false);
+  const [statsLoading, setStatsLoading] = useState(() => !!user?.id);
   const [statsError, setStatsError] = useState(false);
   const [statsGen, setStatsGen] = useState(0);
 
@@ -260,11 +260,11 @@ export default function DashboardPage({ onOpenSession }: { onOpenSession?: (sess
           <div className="grid items-start gap-4 @min-[1000px]:grid-cols-[1.2fr_1fr]">
             <SymbolLeaderboard stats={perfStats} loading={statsLoading} />
             <div className="flex flex-col gap-4">
-              <PnlCalendar stats={perfStats} />
-              <WeekdayBreakdown stats={perfStats} />
+              <PnlCalendar stats={perfStats} loading={statsLoading} />
+              <WeekdayBreakdown stats={perfStats} loading={statsLoading} />
             </div>
           </div>
-          <Records stats={perfStats} />
+          <Records stats={perfStats} loading={statsLoading} />
           <p className="text-center text-[11px] text-muted">
             Performance uses live trades only and refreshes every few minutes{perfStats?.asOfDate ? ` · as of ${perfStats.asOfDate}` : ''}.
           </p>
