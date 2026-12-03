@@ -106,15 +106,15 @@ export function SessionsTable({ sessions, loading, loadError, onRetry, onOpenSes
                     tabIndex={onOpenSession ? 0 : undefined}
                     aria-label={onOpenSession ? `Open ${s.configuration_name || 'session'} from ${date}` : undefined}
                     className={`group border-b border-line/70 last:border-b-0 transition-colors hover:bg-subtle ${onOpenSession ? 'cursor-pointer' : ''}`}>
-                    <td className="px-5 py-3.5">
-                      <p className="font-semibold text-ink">{s.configuration_name || 'One-off session'}</p>
+                    <td className="w-full max-w-0 px-5 py-3.5">
+                      <p className="truncate font-semibold text-ink" title={s.configuration_name || undefined}>{s.configuration_name || 'One-off session'}</p>
                       <p className="mt-0.5 font-mono text-[11px] text-muted" title={s.python_session_id}>{shortId(s.python_session_id)}</p>
                     </td>
-                    <td className="px-5 py-3.5">
+                    <td className="whitespace-nowrap px-5 py-3.5">
                       <p className="text-[13px] text-ink">{date}</p>
                       <p className="mt-0.5 text-[11px] text-muted">{time}</p>
                     </td>
-                    <td className="px-5 py-3.5">
+                    <td className="whitespace-nowrap px-5 py-3.5">
                       <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ${sessionStatusBadgeClass(s.status)}`}>
                         <span className={`h-1.5 w-1.5 rounded-full bg-current ${isLiveSessionStatus(s.status) ? 'animate-pulse' : 'opacity-70'}`} aria-hidden="true" />
                         {sessionStatusLabel(s.status)}

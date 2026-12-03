@@ -76,6 +76,10 @@ export default function SessionNotifications({ events, raw, expired, expiresAt, 
     );
   }
 
+  if (!loaded && events.length === 0) {
+    return <p className="rounded-xl border border-line/80 bg-surface px-6 py-10 text-center text-sm text-muted">Loading notifications…</p>;
+  }
+
   if (loaded && events.length === 0) {
     return (
       <div className="rounded-xl border border-dashed border-line bg-surface px-6 py-10 text-center">
@@ -122,8 +126,8 @@ export default function SessionNotifications({ events, raw, expired, expiresAt, 
                   {e.count > 1 ? `${formatIst(e.first_at)} – ${formatIst(e.last_at)}` : formatIst(e.last_at)}
                 </span>
               </div>
-              {e.message && <p className="mt-1 text-[13px] leading-relaxed text-secondary">{e.message}</p>}
-              {action && <p className="mt-1 text-[12px] leading-relaxed text-muted"><span className="font-semibold">What you can do:</span> {action}</p>}
+              {e.message && <p className="mt-1 break-words text-[13px] leading-relaxed text-secondary">{e.message}</p>}
+              {action && <p className="mt-1 break-words text-[12px] leading-relaxed text-muted"><span className="font-semibold">What you can do:</span> {action}</p>}
               <div className="mt-1.5 flex items-center gap-3 text-[11px] text-muted">
                 <span className="font-mono">Ref {e.event_id}</span>
                 {raw && (

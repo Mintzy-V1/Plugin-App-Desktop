@@ -93,12 +93,12 @@ export default function AdminApp() {
           title={sessionId ? 'Session' : meta.title}
           subtitle={sessionId ? 'Session overview · actions require the account key' : meta.subtitle}
           trailing={
-            <span className="rounded-md bg-subtle px-2 py-1 text-[11px] font-medium text-secondary">
+            <span title={admin.name} className="max-w-48 truncate rounded-md bg-subtle px-2 py-1 text-[11px] font-medium text-secondary">
               Signed in as {admin.name}
             </span>
           }
         />
-        <main className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+        <main className="relative min-h-0 min-w-0 flex-1 overflow-y-auto">
           <div key={`${activeView}:${userId ?? ''}:${sessionId ?? ''}`} className="page-pad mx-auto w-full max-w-6xl">
             <ErrorBoundary fallback={(reset) => <LoadError title="This view hit unexpected data and could not be shown" onRetry={reset} />}>
               {content}

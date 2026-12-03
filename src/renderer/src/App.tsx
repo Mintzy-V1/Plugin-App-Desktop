@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { AdminProvider, useAdmin } from './context/AdminContext';
 import { ToastProvider } from './components/ui/Toast';
+import { ErrorBoundary } from './components/ui/ErrorBoundary';
+import { LoadError } from './components/ui/Feedback';
 import AdminApp from './pages/admin/AdminApp';
 import LoginPage from './pages/LoginPage';
 import Navbar from './components/ui/Navbar';
@@ -58,24 +60,26 @@ function AuthenticatedApp({ sidebarPinned, onToggleSidebar }: AuthenticatedAppPr
         <Navbar title={meta.title} subtitle={meta.subtitle} />
         <main className="min-h-0 min-w-0 flex-1 overflow-hidden">
           <div key={activeView} className="h-full min-h-0">
-            {activeView === 'plugin' ? (
-              <PluginPage initialSession={pluginSession} />
-            ) : (
-              <div className="h-full overflow-y-auto">
-                <div className={`page-pad mx-auto w-full ${PANE_WIDTH[activeView]}`}>
-                  {activeView === 'dashboard' && (
-                    <DashboardPage
-                      onOpenSession={(session) => {
-                        setPluginSession(session);
-                        setActiveView('plugin');
-                      }}
-                    />
-                  )}
-                  {activeView === 'docs' && <DocsPage />}
-                  {activeView === 'settings' && <SettingsPage />}
+            <ErrorBoundary fallback={(reset) => <div className="page-pad"><LoadError message="This view hit unexpected data and could not be shown." onRetry={reset} /></div>}>
+              {activeView === 'plugin' ? (
+                <PluginPage initialSession={pluginSession} />
+              ) : (
+                <div className="relative h-full overflow-y-auto">
+                  <div className={`page-pad mx-auto w-full ${PANE_WIDTH[activeView]}`}>
+                    {activeView === 'dashboard' && (
+                      <DashboardPage
+                        onOpenSession={(session) => {
+                          setPluginSession(session);
+                          setActiveView('plugin');
+                        }}
+                      />
+                    )}
+                    {activeView === 'docs' && <DocsPage />}
+                    {activeView === 'settings' && <SettingsPage />}
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
+            </ErrorBoundary>
           </div>
         </main>
       </div>

@@ -30,7 +30,7 @@ export default function ConfirmDialog({
     <div className="animate-fade-in fixed inset-0 z-50 flex items-center justify-center bg-overlay p-4 backdrop-blur-sm"
       onMouseDown={e => { if (e.target === e.currentTarget && !busy) onCancel(); }}>
       <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="confirm-dialog-title"
-        className="animate-scale-in w-full max-w-sm rounded-xl border border-line bg-surface p-5 shadow-xl">
+        className="animate-scale-in max-h-full w-full max-w-sm overflow-y-auto rounded-xl border border-line bg-surface p-5 shadow-xl">
         <h3 id="confirm-dialog-title" className="text-[15px] font-semibold text-ink">{title}</h3>
         <div className="mt-1.5 text-sm leading-relaxed text-muted">{description}</div>
         <div className="mt-5 flex gap-2.5">

@@ -64,7 +64,7 @@ const formatNumber = (n: number | null | undefined, digits = 2) =>
   n == null || !Number.isFinite(n) ? '—' : n.toLocaleString('en-IN', { maximumFractionDigits: digits });
 
 /** "₹1.60L" style, for the compact chips in the days list. */
-const formatLakh = (n: number) => (Math.abs(n) >= 100000 ? `₹${(n / 100000).toFixed(2)}L` : formatMoney(n));
+const formatLakh = (n: number) => (Math.abs(n) >= 100000 ? `${n < 0 ? '−' : ''}₹${(Math.abs(n) / 100000).toFixed(2)}L` : formatMoney(n));
 
 const formatDay = (date: string) =>
   new Date(`${date}T00:00:00+05:30`).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
@@ -192,8 +192,8 @@ function SymbolDetail({ symbol, onClose }: { symbol: SignalPyramidSymbol; onClos
         <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 text-[13px] md:grid-cols-3 xl:grid-cols-4">
           {rows.map(([label, value]) => (
             <div key={label} className="min-w-0">
-              <dt className="truncate text-[11px] text-muted">{label}</dt>
-              <dd className="mt-0.5 truncate tabular-nums text-ink">{value}</dd>
+              <dt title={label} className="truncate text-[11px] text-muted">{label}</dt>
+              <dd title={typeof value === 'string' ? value : undefined} className="mt-0.5 truncate tabular-nums text-ink">{value}</dd>
             </div>
           ))}
         </dl>

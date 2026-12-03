@@ -102,7 +102,7 @@ export default function DocsPage() {
       <div className="mt-4 flex gap-8 lg:gap-10">
         <nav
           aria-label="Guide index"
-          className="docs-index sticky top-0 hidden h-fit max-h-[calc(100vh-6rem)] w-[15.25rem] shrink-0 overflow-y-auto md:block"
+          className="docs-index sticky top-5 hidden h-fit max-h-[calc(100vh-6rem)] w-[15.25rem] shrink-0 overflow-y-auto lg:block"
         >
           <p className="px-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-muted">On this page</p>
           <div className="relative mt-3">
@@ -148,7 +148,7 @@ export default function DocsPage() {
         </nav>
 
         <div className="min-w-0 max-w-[54rem] flex-1">
-          <div className="docs-mobile-index md:hidden">
+          <div className="docs-mobile-index lg:hidden">
             {sections.map((s) => {
               const isActive = active === s.id;
               return (

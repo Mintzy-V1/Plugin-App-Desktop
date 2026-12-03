@@ -153,8 +153,8 @@ export default function Sidebar({ active, onNavigate, collapsed, onToggleCollaps
                 expanded ? 'opacity-100' : 'invisible opacity-0'
               }`}
             >
-              <p className="truncate text-[13px] font-semibold text-ink">{user?.name}</p>
-              <p className="truncate text-[11px] text-muted">{user?.email}</p>
+              <p title={user?.name} className="truncate text-[13px] font-semibold text-ink">{user?.name}</p>
+              <p title={user?.email} className="truncate text-[11px] text-muted">{user?.email}</p>
             </div>
             <button
               type="button"

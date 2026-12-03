@@ -11,6 +11,9 @@ interface AdminState {
   admin: AdminIdentity | null;
   /** True while a token from sessionStorage is being checked on startup. */
   checking: boolean;
+  /** True after the gateway rejected the admin token, until the login page has shown it. */
+  expired: boolean;
+  clearExpired: () => void;
   adminLogin: (key: string) => Promise<{ success: boolean; error?: string }>;
   adminLogout: () => void;
 }
@@ -24,6 +27,8 @@ const AdminContext = createContext<AdminState | undefined>(undefined);
 export function AdminProvider({ children }: { children: React.ReactNode }) {
   const [admin, setAdmin] = useState<AdminIdentity | null>(null);
   const [checking, setChecking] = useState(() => !!getAdminToken());
+  const [expired, setExpired] = useState(false);
+  const clearExpired = useCallback(() => setExpired(false), []);
 
   // Restore an admin session after a reload (same window only).
   useEffect(() => {
@@ -40,7 +45,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    const onExpired = () => setAdmin(null);
+    const onExpired = () => { setAdmin(null); setExpired(true); };
     window.addEventListener(ADMIN_EXPIRED_EVENT, onExpired);
     return () => window.removeEventListener(ADMIN_EXPIRED_EVENT, onExpired);
   }, []);
@@ -61,7 +66,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <AdminContext.Provider value={{ admin, checking, adminLogin, adminLogout }}>
+    <AdminContext.Provider value={{ admin, checking, expired, clearExpired, adminLogin, adminLogout }}>
       {children}
     </AdminContext.Provider>
   );

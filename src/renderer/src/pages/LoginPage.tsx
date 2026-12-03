@@ -8,14 +8,17 @@ import { useAdmin } from '../context/AdminContext';
 
 export default function LoginPage() {
   const { login } = useAuth();
-  const { adminLogin } = useAdmin();
+  const { adminLogin, expired, clearExpired } = useAdmin();
   // Hidden admin mode: Ctrl+Shift+A switches the form to take an admin or master key.
   // The gateway enforces all admin access; this only changes which login is called.
-  const [adminMode, setAdminMode] = useState(false);
+  // After an admin session expires, reopen in admin mode and say why.
+  const [adminMode, setAdminMode] = useState(expired);
   const [apiKey, setApiKey] = useState('');
   const [showKey, setShowKey] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(expired ? 'Your admin session has expired. Enter your admin key to sign in again.' : '');
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => { if (expired) clearExpired(); }, [expired, clearExpired]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -45,9 +48,9 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="flex min-h-screen bg-canvas text-ink">
+    <div className="flex h-screen bg-canvas text-ink">
       <BrandPanel />
-      <main className="flex min-w-0 flex-1 flex-col px-6 py-8 sm:px-12">
+      <main className="flex min-w-0 flex-1 flex-col overflow-y-auto px-6 py-8 sm:px-12">
         <img src="./Mintzy%20Bars%20Full%20Lockup%20Green.png" alt="Mintzy" className="h-9 w-auto self-start object-contain" />
         <div className="mx-auto flex w-full max-w-[400px] flex-1 flex-col justify-center py-10">
           <p className="mb-5 text-[11px] font-semibold uppercase tracking-[0.2em] text-muted">{adminMode ? 'Mintzy administration' : 'Your Mintzy workspace'}</p>

@@ -3,7 +3,7 @@ import type { NamedAmount, PerformanceStats } from '../../lib/pluginApi';
 import { Panel } from './Panel';
 import { inr, plural, toneClass } from './format';
 
-function Pair({ label, best, worst }: { label: string; best?: NamedAmount | null; worst?: NamedAmount | null }) {
+function Pair({ label, best, worst, pending }: { label: string; best?: NamedAmount | null; worst?: NamedAmount | null; pending: boolean }) {
   const cell = (item: NamedAmount | null | undefined, kind: 'best' | 'worst') => (
     <div className="min-w-0">
       <p className="flex items-center gap-1.5 text-[11px] text-muted">
@@ -11,7 +11,7 @@ function Pair({ label, best, worst }: { label: string; best?: NamedAmount | null
         {kind === 'best' ? 'Best' : 'Worst'}
       </p>
       <p className={`mt-1 truncate text-sm font-semibold tabular-nums ${item ? toneClass(item.value) : 'text-muted'}`}>{item ? inr(item.value, { decimals: 0 }) : '—'}</p>
-      <p className="truncate text-[11px] text-secondary">{item?.label ?? (kind === 'best' ? 'No gain yet' : 'No loss yet')}</p>
+      <p className="truncate text-[11px] text-secondary" title={item?.label}>{item?.label ?? (pending ? 'Loading…' : kind === 'best' ? 'No gain yet' : 'No loss yet')}</p>
     </div>
   );
   return (
@@ -22,15 +22,16 @@ function Pair({ label, best, worst }: { label: string; best?: NamedAmount | null
   );
 }
 
-export function Records({ stats }: { stats: PerformanceStats | null }) {
+export function Records({ stats, loading }: { stats: PerformanceStats | null; loading: boolean }) {
   const s = stats;
+  const pending = loading && !s;
   const streak = s?.currentStreak;
   return (
     <Panel title="Records" caption={s ? `Through ${new Date(`${s.asOfDate}T12:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}` : undefined}>
       <div className="grid gap-3 @min-[760px]:grid-cols-2 @min-[1100px]:grid-cols-4">
-      <Pair label="Day" best={s?.maxProfitDay} worst={s?.maxLosingDay} />
-      <Pair label="Symbol" best={s?.maxProfitScript} worst={s?.maxLosingScript} />
-      <Pair label="Month" best={s?.bestMonth} worst={s?.worstMonth} />
+      <Pair label="Day" pending={pending} best={s?.maxProfitDay} worst={s?.maxLosingDay} />
+      <Pair label="Symbol" pending={pending} best={s?.maxProfitScript} worst={s?.maxLosingScript} />
+      <Pair label="Month" pending={pending} best={s?.bestMonth} worst={s?.worstMonth} />
       <div className="min-w-0 rounded-xl bg-subtle px-4 py-3.5">
         <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">Streaks</p>
         <div className="grid grid-cols-3 gap-2 text-xs">

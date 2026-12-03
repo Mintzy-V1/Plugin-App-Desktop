@@ -67,13 +67,13 @@ export function SymbolLeaderboard({ stats, loading }: { stats: PerformanceStats 
   );
 }
 
-export function WeekdayBreakdown({ stats }: { stats: PerformanceStats | null }) {
+export function WeekdayBreakdown({ stats, loading }: { stats: PerformanceStats | null; loading: boolean }) {
   const days = stats?.weekdays ?? [];
   const max = Math.max(0, ...days.map((d) => Math.abs(d.avgPnl ?? 0)));
   const best = days.reduce<typeof days[number] | null>((b, d) => (d.avgPnl != null && (!b || d.avgPnl > (b.avgPnl ?? -Infinity)) ? d : b), null);
   return (
     <Panel title="By weekday" caption={best?.avgPnl != null && best.avgPnl > 0 ? `${best.label} is your strongest day on average` : 'Average P&L per weekday'}>
-      {days.every((d) => !d.days) ? <ChartEmpty height={200} message="Weekday patterns appear after a week of trading." /> : (
+      {days.every((d) => !d.days) ? <ChartEmpty height={200} message={loading && !stats ? 'Loading weekdays…' : 'Weekday patterns appear after a week of trading.'} /> : (
         <ul className="space-y-3.5">
           {days.map((d) => (
             <li key={d.label} className="grid grid-cols-[2.25rem_1fr_4.5rem] items-center gap-3 text-xs">
@@ -91,7 +91,7 @@ export function WeekdayBreakdown({ stats }: { stats: PerformanceStats | null }) 
 const WEEK = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 /** Month grid of daily P&L; colour depth scales with size, sign shown by hue and a ± in the tooltip. */
-export function PnlCalendar({ stats }: { stats: PerformanceStats | null }) {
+export function PnlCalendar({ stats, loading }: { stats: PerformanceStats | null; loading: boolean }) {
   const daily = stats?.daily ?? [];
   const byDate = useMemo(() => new Map(daily.map((d) => [d.date, d])), [daily]);
   const lastKey = daily[daily.length - 1]?.date ?? new Date().toISOString().slice(0, 10);
@@ -110,7 +110,7 @@ export function PnlCalendar({ stats }: { stats: PerformanceStats | null }) {
   return (
     <Panel
       title="P&L calendar"
-      caption={monthRows.length ? <>{plural(monthRows.length, 'trading day')} · net <span className={`font-semibold ${toneClass(net)}`}>{inr(net, { decimals: 0 })}</span></> : 'No trading this month'}
+      caption={monthRows.length ? <>{plural(monthRows.length, 'trading day')} · net <span className={`font-semibold ${toneClass(net)}`}>{inr(net, { decimals: 0 })}</span></> : loading && !stats ? 'Loading…' : 'No trading this month'}
       actions={
         <div className="flex items-center gap-1">
           <button type="button" aria-label="Previous month" disabled={!earliest || monthKey <= earliest} onClick={() => setOffset((o) => o - 1)} className="rounded-md p-1 text-muted hover:bg-subtle hover:text-ink disabled:opacity-30"><ChevronLeft className="h-4 w-4" /></button>
@@ -124,7 +124,7 @@ export function PnlCalendar({ stats }: { stats: PerformanceStats | null }) {
         {cells.map((key, i) => {
           if (!key) return <span key={`pad-${i}`} />;
           const d = byDate.get(key);
-          const depth = d ? 0.18 + 0.62 * Math.min(1, Math.abs(d.pnl) / scale) : 0;
+          const depth = d ? 0.15 + 0.35 * Math.min(1, Math.abs(d.pnl) / scale) : 0;
           const label = d ? `${key}: ${inr(d.pnl)}` : `${key}: no trading`;
           return (
             <div
