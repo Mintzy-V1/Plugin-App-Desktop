@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { onboard } from '../lib/gateway';
+import { clearToken, decodeJwtPayload, loadStoredToken, setToken as storeToken } from '../lib/authToken';
 import { pluginErrorMessage } from '../lib/pluginErrors';
 import { clearAccountClientState } from '../lib/accountReset';
 
@@ -40,34 +41,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    const saved = localStorage.getItem('mintzy_token');
-
-    if (saved) {
-      setToken(saved);
-    }
-    setLoading(false);
+    let cancelled = false;
+    loadStoredToken().then((saved) => {
+      if (cancelled) return;
+      if (saved) setToken(saved);
+      setLoading(false);
+    });
+    return () => { cancelled = true; };
   }, []);
 
   useEffect(() => {
     if (!token || user) return;
-    const parts = token.split('.');
-    if (parts.length === 3) {
-      try {
-        const payload = JSON.parse(atob(parts[1]));
-        if (payload.userId && payload.email) {
-          adoptUser({
-            id: payload.userId,
-            name: payload.name,
-            email: payload.email,
-            broker: payload.broker ? String(payload.broker).toLowerCase() : undefined,
-          });
-          return;
-        }
-      } catch {}
+    const payload = decodeJwtPayload(token);
+    if (typeof payload?.userId === 'string' && typeof payload.email === 'string') {
+      adoptUser({
+        id: payload.userId,
+        name: typeof payload.name === 'string' ? payload.name : '',
+        email: payload.email,
+        broker: payload.broker ? String(payload.broker).toLowerCase() : undefined,
+      });
+      return;
     }
     // Token can't be hydrated into a user; clear it so we don't get stuck
     // showing the login page with a stale token in storage.
-    localStorage.removeItem('mintzy_token');
+    clearToken();
     setToken(null);
     setUser(null);
   }, [token, user, adoptUser]);
@@ -76,7 +73,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const res = await onboard(apiKey);
       if (res.success && res.jwt) {
-        localStorage.setItem('mintzy_token', res.jwt);
+        storeToken(res.jwt);
         setToken(res.jwt);
         if (res.user) {
           adoptUser({
@@ -96,16 +93,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = useCallback(() => {
     resetAccountState();
-    localStorage.removeItem('mintzy_token');
+    clearToken();
     setToken(null);
     setUser(null);
-    void window.mintzy?.auth?.logout?.();
   }, [resetAccountState]);
 
   useEffect(() => {
     const onExpired = () => logout();
     window.addEventListener('auth:expired', onExpired);
-    return () => window.removeEventListener('auth:expired', onExpired);
+    const unsubscribeTray = window.mintzy?.auth?.onLogoutRequested?.(logout);
+    return () => {
+      window.removeEventListener('auth:expired', onExpired);
+      unsubscribeTray?.();
+    };
   }, [logout]);
 
   return (

@@ -1,11 +1,11 @@
 import axios from 'axios';
+import { API_BASE } from './config';
 import type { SessionEvent } from './sessionEvents';
 import type { SessionDataSource } from './sessionDataSource';
 import type { DashboardData, LivePnlResponse, PnlSnapshot, TradingSession } from './pluginApi';
 import { brokerInfo, isBrokerKey } from './brokers';
 import type { BrokerKey } from './brokers';
 
-const API_BASE = import.meta.env.VITE_API_URL || 'https://gateway.mintzy.in';
 const TOKEN_KEY = 'mintzy_admin_token';
 
 /**

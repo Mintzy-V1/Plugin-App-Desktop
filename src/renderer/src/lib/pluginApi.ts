@@ -1,4 +1,5 @@
 import api from './api';
+import { decodeJwtPayload, getToken } from './authToken';
 
 import { brokerFromName, brokerInfo } from './brokers';
 import type { BrokerOrUnsupported } from './brokers';
@@ -11,14 +12,9 @@ export const UNSUPPORTED_BROKER_MESSAGE =
 
 /** The broker from the JWT onboard claim (see lib/brokers.ts brokerFromName). */
 export const getBrokerKey = (): BrokerKey => {
-  try {
-    const token = localStorage.getItem('mintzy_token');
-    if (token) {
-      const payload = JSON.parse(atob(token.split('.')[1]));
-      return brokerFromName(payload.broker);
-    }
-  } catch {}
-  // No broker claim (older accounts) has always meant Angel One.
+  const payload = decodeJwtPayload(getToken());
+  if (payload) return brokerFromName(typeof payload.broker === 'string' ? payload.broker : null);
+  // No token yet (signed out) or an unreadable one: the gateway answers 401 either way.
   return 'angle_one';
 };
 
