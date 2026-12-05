@@ -3,15 +3,8 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self' https://*.mintzy.in https://gateway.mintzy.in http://localhost:*; img-src 'self' data:;" />
-    <script>
-      (() => {
-        let preference = 'system';
-        try { preference = localStorage.getItem('mintzy.theme') || 'system'; } catch {}
-        const dark = preference === 'dark' || (preference !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
-        document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-      })();
-    </script>
+    <!-- The Content-Security-Policy meta tag is injected by vite.config.ts. -->
+    <script src="./theme-init.js"></script>
     <title>Mintzy Plugin Desktop</title>
   </head>
   <body>
