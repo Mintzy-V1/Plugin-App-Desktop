@@ -35,6 +35,8 @@ jobs:
 
       - run: npm ci
 
+      - run: npm run typecheck
+
       - run: npm run build:renderer
 
       # Build only — electron-builder's built-in GitHub publish has been racing
