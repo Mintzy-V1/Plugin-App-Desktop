@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { RefreshCw, WifiOff } from 'lucide-react';
 import { adminApi, type OverviewResponse, type OverviewSession } from '../../lib/adminApi';
 import { DataTable, type Column } from '../../components/ui/DataTable';
@@ -19,17 +19,17 @@ export default function AdminLivePage({ onOpenSession }: { onOpenSession: (sessi
   const [phase, setPhase] = useState('');
   const [attentionOnly, setAttentionOnly] = useState(false);
   const [sort, setSort] = useState('attention');
-  const inFlight = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
+    let inFlight = false;
     const load = () => {
-      if (inFlight.current) return;
-      inFlight.current = true;
+      if (inFlight) return;
+      inFlight = true;
       adminApi.getOverview(includeStale)
         .then((res) => { if (!cancelled) { setData(res.data); setError(false); } })
         .catch(() => { if (!cancelled) setError(true); })
-        .finally(() => { inFlight.current = false; });
+        .finally(() => { inFlight = false; });
     };
     load();
     const id = setInterval(load, POLL_MS);

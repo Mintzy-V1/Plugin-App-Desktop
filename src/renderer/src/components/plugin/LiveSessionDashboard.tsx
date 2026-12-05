@@ -67,7 +67,6 @@ import OrderTimelineDialog from './OrderTimelineDialog';
 import { buildOrderTimeline } from '../../lib/orderTimeline';
 import TradeActionPill from './TradeActionPill';
 import { pluginErrorMessage } from '../../lib/pluginErrors';
-import type { TradingSession } from '../../lib/pluginApi';
 import { formatCountdown, simulationStartMs } from '../../lib/istClock';
 import { parseExitedSymbols, type ExitedSymbol } from '../../lib/exitedSymbols';
 
@@ -149,7 +148,9 @@ export default function LiveSessionDashboard({ sessionId, initialStatus, initial
   const [gatewayLockedOut, setGatewayLockedOut] = useState<LockedOutSymbol[]>([]);
   const [scheduledStartAtMs, setScheduledStartAtMs] = useState<number | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const intervalRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
+  /** Polls are numbered so a slow, older response never overwrites a newer one. */
+  const pollSeqRef = useRef(0);
+  const appliedSeqRef = useRef(0);
   const seenLiveRef = useRef(!readOnly && isLiveSessionStatus(initialStatus));
   const logsRef = useRef<TradeLogRow[]>([]);
   const simCloseLtpRef = useRef<Record<string, number>>({});
@@ -203,6 +204,8 @@ export default function LiveSessionDashboard({ sessionId, initialStatus, initial
 
   const fetchDashboard = async () => {
     const forSession = sessionId;
+    const seq = ++pollSeqRef.current;
+    const isStale = () => fetchForSessionRef.current !== forSession || seq < appliedSeqRef.current;
     // Critical calls render logs/status fast. Past (read-only) sessions skip the
     // live-VM calls — the VM is usually gone and they hang on timeout. Live
     // sessions still fetch everything on the same cadence.
@@ -217,7 +220,8 @@ export default function LiveSessionDashboard({ sessionId, initialStatus, initial
       calls.push(source.getLivePnl(sessionId));
     }
     const results = await Promise.allSettled(calls);
-    if (fetchForSessionRef.current !== forSession) return;
+    if (isStale()) return;
+    appliedSeqRef.current = seq;
     const [dashRes, statusRes, tradesRes, tsRes, pnlRes, fullRes, livePnlRes] = (readOnly
       ? [undefined, ...results, undefined, undefined]
       : results) as Array<PromiseSettledResult<unknown> | undefined>;
@@ -287,8 +291,9 @@ export default function LiveSessionDashboard({ sessionId, initialStatus, initial
     const cash = pickCash(snapshot, pluginStatus, fullMatches?.status, dash?.status, tradingSession, pnlSummary?.current);
     if (cash != null) {
       setAvailableCash(cash);
-      // Only cache the signed-in user's own cash; an admin viewing another account must not overwrite it.
-      if (canControl) rememberBrokerCash(cash);
+      // Only cache the signed-in user's own cash from a running session; an admin viewing
+      // another account, or an ended session's stale figure, must not overwrite it.
+      if (canControl && !readOnly) rememberBrokerCash(cash);
     }
 
     // Prefer the richest log source. After market close the live VM often
@@ -323,7 +328,7 @@ export default function LiveSessionDashboard({ sessionId, initialStatus, initial
     const exitedRaw = source.supportsExitedSymbols()
       ? await source.getExitedSymbols(sessionId).then(r => r.data).catch(() => null)
       : null;
-    if (fetchForSessionRef.current !== forSession) return;
+    if (isStale()) return;
 
     if (fetchPyramid) {
       const fromApi = pyramidRaw ? parsePyramidPnlBySymbol(pyramidRaw) : {};
@@ -365,6 +370,10 @@ export default function LiveSessionDashboard({ sessionId, initialStatus, initial
     }
   };
 
+  // The interval always runs the latest render's fetch, never a stale closure.
+  const fetchDashboardRef = useRef(fetchDashboard);
+  fetchDashboardRef.current = fetchDashboard;
+
   useEffect(() => {
     fetchForSessionRef.current = sessionId;
     setLoading(true);
@@ -385,12 +394,18 @@ export default function LiveSessionDashboard({ sessionId, initialStatus, initial
     if (initialFreeCash != null && Number.isFinite(initialFreeCash)) setAvailableCash(initialFreeCash);
     else setAvailableCash(null);
     setTab('logs');
-    fetchDashboard();
+    void fetchDashboardRef.current();
 
     // Live sessions poll; past sessions only need a one-shot load (plus a slow refresh).
-    const ms = readOnly ? 60000 : 10000;
-    intervalRef.current = setInterval(fetchDashboard, ms);
-    return () => clearInterval(intervalRef.current);
+    // A poll can outlast the interval (60s request timeout), so skip ticks while one runs.
+    let busy = false;
+    const tick = async () => {
+      if (busy) return;
+      busy = true;
+      try { await fetchDashboardRef.current(); } finally { busy = false; }
+    };
+    const id = setInterval(tick, readOnly ? 60000 : 10000);
+    return () => clearInterval(id);
   }, [sessionId, readOnly]);
 
   // Reverse countdown tick while the session is scheduled (authenticated, not started).
@@ -412,6 +427,8 @@ export default function LiveSessionDashboard({ sessionId, initialStatus, initial
     try {
       await pluginApi.stopTrading(sessionId);
       toast.success('Session stopped');
+      // A poll sent before the stop would report the session as still live.
+      appliedSeqRef.current = pollSeqRef.current + 1;
       setSessionStatus('stopped');
       seenLiveRef.current = false;
       setConfirming(null);

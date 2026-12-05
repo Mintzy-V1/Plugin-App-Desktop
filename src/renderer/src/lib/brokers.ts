@@ -87,7 +87,6 @@ export const BROKERS: readonly BrokerInfo[] = [
   },
 ];
 
-export const BROKER_KEYS: readonly BrokerKey[] = BROKERS.map((b) => b.key);
 
 const BY_KEY = new Map<BrokerKey, BrokerInfo>(BROKERS.map((b) => [b.key, b]));
 

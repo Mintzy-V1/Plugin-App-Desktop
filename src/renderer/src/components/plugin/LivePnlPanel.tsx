@@ -6,7 +6,6 @@ import {
   type LogTickerHint,
   livePnlPollMs,
   type ChartType,
-  IST,
   parseChartTimeMs,
   isPlausibleTs,
   roundTs,
@@ -380,8 +379,6 @@ export default function LivePnlPanel({ sessionId, logRows, liveStartedAtMs, simC
   }, [selectedSet, totalPnl, realizedPnl, unrealizedPnl, tickerMap, liveAt]);
 
   const isPositive = scopedCards.total >= 0;
-  const trendColor = isPositive ? 'text-gain' : 'text-loss';
-  const bgColor = isPositive ? 'bg-gain-soft' : 'bg-loss-soft';
   const hasFigures = ready || chartHistory.length > 0 || tickerList.length > 0;
   const placeholder = !hasFigures;
   const marketClosed = isAfterMarketCloseIST();

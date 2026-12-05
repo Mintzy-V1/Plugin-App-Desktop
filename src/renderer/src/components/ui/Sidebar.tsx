@@ -9,6 +9,7 @@ import {
   BookOpen,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { isLiveSessionStatus } from '../../lib/sessionStatus';
 import { pluginApi } from '../../lib/pluginApi';
 import UserAvatar from './UserAvatar';
 
@@ -36,7 +37,7 @@ function useHasLiveSession() {
     const check = () => {
       pluginApi.getSessions()
         .then(res => {
-          if (!cancelled) setHasLive((res.data.sessions || []).some(s => s.status === 'trading_active'));
+          if (!cancelled) setHasLive((res.data.sessions || []).some(s => isLiveSessionStatus(s.status)));
         })
         .catch(() => {});
     };
