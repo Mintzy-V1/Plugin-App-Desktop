@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import { Loader2 } from 'lucide-react';
-import { useDialogFocus } from './useDialogFocus';
+import { useDialogFocus } from '../../hooks/useDialogFocus';
 
 interface Props {
   open: boolean;

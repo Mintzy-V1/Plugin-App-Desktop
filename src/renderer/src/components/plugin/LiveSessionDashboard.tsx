@@ -27,11 +27,11 @@ import {
 } from '../../lib/liveSessionModel';
 import { Tabs } from '../ui/Tabs';
 import { Pagination } from '../ui/Pagination';
-import { usePagination } from '../../lib/usePagination';
+import { usePagination } from '../../hooks/usePagination';
 import { useState, useEffect, useRef, useMemo, Fragment } from 'react';
 import { StopCircle, Download, RefreshCw, Loader2, WifiOff, Settings2, Clock, XCircle, Lock } from 'lucide-react';
 import { pluginApi } from '../../lib/pluginApi';
-import { useSessionDataSource } from '../../lib/sessionDataSource';
+import { useSessionDataSource } from '../../context/SessionDataSourceContext';
 import {
   parsePyramidPnlBySymbol,
   parsePyramidPriceBySymbol,
@@ -45,7 +45,7 @@ import { useToast } from '../ui/Toast';
 import ConfirmDialog from '../ui/ConfirmDialog';
 import AlertDialog from '../ui/AlertDialog';
 import SessionNotifications from './SessionNotifications';
-import { useSessionEvents } from '../../lib/useSessionEvents';
+import { useSessionEvents } from '../../hooks/useSessionEvents';
 import {
   sessionStatusLabel,
   sessionStatusBadgeClass,

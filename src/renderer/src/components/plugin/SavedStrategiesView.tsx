@@ -1,5 +1,5 @@
 import { Pagination } from '../ui/Pagination';
-import { usePagination } from '../../lib/usePagination';
+import { usePagination } from '../../hooks/usePagination';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { ArrowLeft, Plus, Loader2, Bookmark, PencilLine, Save, Trash2 } from 'lucide-react';
 import { pluginApi, supportsLeverageMultiplier } from '../../lib/pluginApi';

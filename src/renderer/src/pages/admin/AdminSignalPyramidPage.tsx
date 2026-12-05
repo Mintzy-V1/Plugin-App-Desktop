@@ -12,9 +12,9 @@ import { DataTable, type Column } from '../../components/ui/DataTable';
 import { StatTile } from '../../components/ui/StatTile';
 import { StatusPill } from '../../components/ui/StatusPill';
 import { Card } from '../../components/ui/Card';
-import { EmptyState, LoadError, Spinner, formatDateTime, formatMoney, inputClass, pnlClass, secondaryButtonClass } from './adminFormat';
-import { SignalDayResultsCard } from './SignalDayResults';
-import { SignalLiveStatusCard } from './SignalLiveStatus';
+import { EmptyState, LoadError, Spinner, formatDateTime, formatMoney, inputClass, pnlClass, secondaryButtonClass } from '../../components/admin/adminFormat';
+import { SignalDayResultsCard } from '../../components/admin/SignalDayResults';
+import { SignalLiveStatusCard } from '../../components/admin/SignalLiveStatus';
 
 /** Today's book changes after 13:00 (names not opened); earlier days do not. */
 const TODAY_POLL_MS = 30000;

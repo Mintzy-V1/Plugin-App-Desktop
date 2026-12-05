@@ -1,6 +1,6 @@
 import type { SignalDayResults, SignalDelivery, SignalSentSignal } from '../../lib/adminApi';
-import { Card } from '../../components/ui/Card';
-import { StatusPill } from '../../components/ui/StatusPill';
+import { Card } from '../ui/Card';
+import { StatusPill } from '../ui/StatusPill';
 import { formatDateTime, formatMoney, pnlClass } from './adminFormat';
 
 /** Outbox statuses that mean a destination may not have the position the engine had. */

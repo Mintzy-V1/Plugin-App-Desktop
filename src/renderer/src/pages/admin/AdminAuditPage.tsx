@@ -1,9 +1,9 @@
 import { DataTable } from '../../components/ui/DataTable';
-import { LoadError } from './adminFormat';
+import { LoadError } from '../../components/admin/adminFormat';
 import { useEffect, useState } from 'react';
 import { adminApi, type AdminKey, type AuditEntry } from '../../lib/adminApi';
 import { useToast } from '../../components/ui/Toast';
-import { EmptyState, Pager, Spinner, inputClass } from './adminFormat';
+import { EmptyState, Pager, Spinner, inputClass } from '../../components/admin/adminFormat';
 
 const PAGE_SIZE = 50;
 

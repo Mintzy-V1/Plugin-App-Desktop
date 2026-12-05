@@ -5,8 +5,8 @@ import { DataTable, type Column } from '../../components/ui/DataTable';
 import { StatTile } from '../../components/ui/StatTile';
 import { StatusPill } from '../../components/ui/StatusPill';
 import { Pagination } from '../../components/ui/Pagination';
-import { usePagination } from '../../lib/usePagination';
-import { BROKER_OPTIONS, PhaseBadge, brokerLabel, formatAge, formatMoney, inputClass, pnlClass } from './adminFormat';
+import { usePagination } from '../../hooks/usePagination';
+import { BROKER_OPTIONS, PhaseBadge, brokerLabel, formatAge, formatMoney, inputClass, pnlClass } from '../../components/admin/adminFormat';
 const POLL_MS = 5000;
 const problemCount = (s: OverviewSession) => (s.problems?.critical ?? 0) + (s.problems?.error ?? 0);
 

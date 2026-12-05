@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { useDialogFocus } from '../../components/ui/useDialogFocus';
+import { useDialogFocus } from '../../hooks/useDialogFocus';
 import { Eye, EyeOff, KeyRound, LogOut, StopCircle } from 'lucide-react';
 import { adminApi, type AdminAccount } from '../../lib/adminApi';
-import type { SessionDataSource } from '../../lib/sessionDataSource';
+import type { SessionDataSource } from '../../context/SessionDataSourceContext';
 import { pluginErrorMessage } from '../../lib/pluginErrors';
-import { useToast } from '../../components/ui/Toast';
+import { useToast } from '../ui/Toast';
 import { Spinner, inputClass } from './adminFormat';
 
 type Action = 'stop' | 'exit';

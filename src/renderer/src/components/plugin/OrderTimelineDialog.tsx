@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import { AlertTriangle, ArrowRightLeft } from 'lucide-react';
-import { useDialogFocus } from '../ui/useDialogFocus';
+import { useDialogFocus } from '../../hooks/useDialogFocus';
 import type { TimelineItem } from '../../lib/orderTimeline';
 import { formatLogTime } from '../../lib/liveSessionModel';
 

@@ -1,15 +1,15 @@
 import { DataTable } from '../../components/ui/DataTable';
 import { Pagination } from '../../components/ui/Pagination';
 import { Tabs } from '../../components/ui/Tabs';
-import { usePagination } from '../../lib/usePagination';
+import { usePagination } from '../../hooks/usePagination';
 import { useEffect, useState } from 'react';
-import AccountErrorLog from './AccountErrorLog';
+import AccountErrorLog from '../../components/admin/AccountErrorLog';
 import { ArrowLeft } from 'lucide-react';
 import { adminApi, type AdminAccount, type AdminSession } from '../../lib/adminApi';
 import { sessionStatusLabel } from '../../lib/sessionStatus';
 import {
   BROKER_OPTIONS, EmptyState, LoadError, Pager, PhaseBadge, Spinner, brokerLabel, formatDateTime, inputClass, secondaryButtonClass,
-} from './adminFormat';
+} from '../../components/admin/adminFormat';
 
 const PAGE_SIZE = 25;
 

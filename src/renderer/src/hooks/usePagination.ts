@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { clampPage, pageCount } from './pagination';
+import { clampPage, pageCount } from '../lib/pagination';
 export function usePagination<T>(rows: readonly T[], initialSize = 25, resetKey = '') {
   const [requestedPage, setPage] = useState(1);
   const [pageSize, setSize] = useState(initialSize);

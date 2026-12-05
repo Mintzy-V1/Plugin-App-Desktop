@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useSessionDataSource } from './sessionDataSource';
+import { useSessionDataSource } from '../context/SessionDataSourceContext';
 import {
   latestEventTime,
   loadSeen,
@@ -10,7 +10,7 @@ import {
   saveSeen,
   unseenEvents,
   type SessionEvent,
-} from './sessionEvents';
+} from '../lib/sessionEvents';
 
 interface Options {
   /** Ended session: poll slowly and never pop anything up */

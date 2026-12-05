@@ -1,13 +1,13 @@
 import { DataTable } from '../../components/ui/DataTable';
 import { Pagination } from '../../components/ui/Pagination';
-import { usePagination } from '../../lib/usePagination';
+import { usePagination } from '../../hooks/usePagination';
 import { useCallback, useEffect, useState } from 'react';
 import { Copy, KeyRound, Plus } from 'lucide-react';
 import { adminApi, type AdminKey } from '../../lib/adminApi';
 import { pluginErrorMessage } from '../../lib/pluginErrors';
 import { useToast } from '../../components/ui/Toast';
 import ConfirmDialog from '../../components/ui/ConfirmDialog';
-import { EmptyState, LoadError, Spinner, formatDateTime, inputClass, primaryButtonClass, secondaryButtonClass } from './adminFormat';
+import { EmptyState, LoadError, Spinner, formatDateTime, inputClass, primaryButtonClass, secondaryButtonClass } from '../../components/admin/adminFormat';
 
 function NewKeyPanel({ name, keyValue, onDone }: { name: string; keyValue: string; onDone: () => void }) {
   const toast = useToast();

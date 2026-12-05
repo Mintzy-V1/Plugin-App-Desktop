@@ -31,7 +31,7 @@ import { createPortal } from 'react-dom';
 import { SessionResult } from './SessionResult';
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { Activity, LineChart as LineIcon, CandlestickChart } from 'lucide-react';
-import { useSessionDataSource } from '../../lib/sessionDataSource';
+import { useSessionDataSource } from '../../context/SessionDataSourceContext';
 import { isAfterMarketCloseIST } from '../../lib/brokerCash';
 
 import TradeActionPill from './TradeActionPill';

@@ -4,7 +4,7 @@
  * To add a broker: add it here, add its credential fields in
  * components/plugin/ConnectBrokerForm.tsx, its API client in src/main/api.js
  * (the Electron main process can't import this file), and its guide text in
- * pages/docsGuide.tsx. Everything else (routes, labels, admin lists, which
+ * content/docsGuide.tsx. Everything else (routes, labels, admin lists, which
  * flows it supports) reads this table.
  */
 export type BrokerKey = 'angle_one' | 'tradex' | 'bear_street' | 'firstock' | 'fivepaisa';

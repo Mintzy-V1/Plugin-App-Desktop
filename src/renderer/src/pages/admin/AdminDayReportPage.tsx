@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { adminApi, type DayReportSession } from '../../lib/adminApi';
-import { EmptyState, LoadError, Spinner, brokerLabel, inputClass } from './adminFormat';
+import { EmptyState, LoadError, Spinner, brokerLabel, inputClass } from '../../components/admin/adminFormat';
 
 const todayIst = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 /** HH:MM in IST: trade rows are already IST wall-clock strings; admin audit times are UTC instants. */

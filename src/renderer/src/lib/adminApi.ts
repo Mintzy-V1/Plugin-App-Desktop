@@ -1,7 +1,7 @@
 import axios from 'axios';
 import { API_BASE } from './config';
 import type { SessionEvent } from './sessionEvents';
-import type { SessionDataSource } from './sessionDataSource';
+import type { SessionDataSource } from '../context/SessionDataSourceContext';
 import type { DashboardData, LivePnlResponse, PnlSnapshot, TradingSession } from './pluginApi';
 import { brokerInfo, isBrokerKey } from './brokers';
 import type { BrokerKey } from './brokers';

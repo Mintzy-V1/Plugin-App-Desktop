@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import { pluginApi, supportsExitedSymbols, supportsPyramidPnl } from './pluginApi';
+import { pluginApi, supportsExitedSymbols, supportsPyramidPnl } from '../lib/pluginApi';
 
 type PluginApi = typeof pluginApi;
 
