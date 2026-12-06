@@ -40,11 +40,17 @@ export interface BrokerHelp {
   apiKey: string;
   /** The broker refused an order because it came from an IP not registered on the API app. */
   staticIp: string;
+  /** The broker refused the PIN / MPIN. */
+  pin: string;
+  /** The login was refused without saying which field: what to recheck. */
+  loginRecheck: string;
 }
 
 const GENERIC_HELP: BrokerHelp = {
   apiKey: 'Your broker rejected the API key. Check it in your broker’s API settings and connect again.',
   staticIp: 'Your broker refused the connection because Mintzy’s IP address is not on your API app’s allowed list. Add Mintzy’s static IP in your broker’s API settings and try again.',
+  pin: 'Your broker rejected the MPIN / PIN. Too many wrong attempts can lock the account for the day. Check it and try again.',
+  loginRecheck: 'Broker rejected the login code. Enter a fresh 6-digit TOTP from your authenticator, and confirm your API key, client code, and PIN are correct.',
 };
 
 export const BROKERS: readonly BrokerInfo[] = [
@@ -55,6 +61,8 @@ export const BROKERS: readonly BrokerInfo[] = [
     help: {
       apiKey: 'Invalid Angel One API key. Check the key in the Angel SmartAPI portal and try again.',
       staticIp: 'Your broker refused the connection because Mintzy’s IP address is not on your API app’s allowed list. Add Mintzy’s static IP in your broker’s API settings (Angel One: SmartAPI › My Apps › Static IP) and try again.',
+      pin: GENERIC_HELP.pin,
+      loginRecheck: GENERIC_HELP.loginRecheck,
     },
   },
   {
@@ -80,8 +88,10 @@ export const BROKERS: readonly BrokerInfo[] = [
     startRoute: 'start-simulation', pyramid: true, skipTotp: false, pinWithTotp: true, morningLoginBanner: true,
     names: ['fivepaisa', '5paisa'],
     help: {
-      apiKey: '5paisa did not accept your User Key or Encryption Key. Check them on xstream.5paisa.com under your API app, then connect again.',
+      apiKey: '5paisa did not accept your User Key, Encryption Key or User ID. Check them on xstream.5paisa.com under your API app, then connect again.',
       staticIp: '5paisa refused the order because it did not come from the static IP registered on your Xstream API app. Register the IP shown in Guide › 5paisa setup on that app (xstream.5paisa.com), then try again.',
+      pin: '5paisa did not accept your PIN. Check it and try again.',
+      loginRecheck: '5paisa rejected the login. Enter a fresh 6-digit TOTP, and check your User Key, Encryption Key, User ID, client code and PIN.',
     },
   },
 ];
