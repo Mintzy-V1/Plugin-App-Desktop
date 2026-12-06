@@ -55,7 +55,7 @@ export default function FivePaisaSetup() {
         )}
         {load.state === 'ready' && !assignment && (
           <p className="mt-2 text-sm text-secondary">
-            Not assigned yet. Mintzy assigns one IP to each 5paisa account; it will appear here. Do not register any other IP.
+            Not assigned yet. Mintzy assigns one IP to each 5paisa account, and it will appear here. Wait for it before creating your Xstream app, and do not register any other IP.
           </p>
         )}
         {assignment && (
@@ -81,13 +81,26 @@ export default function FivePaisaSetup() {
       </div>
 
       <ol className="list-decimal space-y-2 pl-5 text-sm text-secondary">
-        <li>On <strong>xstream.5paisa.com</strong>, create an API app of type <strong>non-algo</strong>. Note its User Key, Encryption Key and User ID.</li>
         <li>
-          On that app, register the static IP above as its IP address.
-          {' '}5paisa only accepts orders from this IP, and NSE lets you change it at most once a week, so enter it exactly.
+          On <strong>xstream.5paisa.com</strong>, sign in and open <strong>Dashboard › Create New App</strong>. Choose
+          {' '}<strong>Non-Algo App</strong> and enter the static IP above, exactly, as the app’s IP. 5paisa only accepts
+          orders from this IP, and NSE allows changing it at most once a calendar week. If the form asks for a redirect
+          URL, enter <code>https://mintzy.in</code>; Mintzy doesn’t use it.
         </li>
-        <li>In the 5paisa app, turn on <strong>TOTP</strong> (two-factor login with an authenticator app).</li>
-        <li>In Mintzy, connect 5paisa with the User Key, Encryption Key, User ID and your client code. Each morning, enter your PIN and a fresh TOTP, before 10:30 to be included in the day.</li>
+        <li>
+          5paisa allows <strong>one non-algo app</strong> per account. If you already have one, use it and change its IP
+          to the one above. Orders from any other IP, including your own tools, are then refused.
+        </li>
+        <li>Note the app’s <strong>User Key</strong>, <strong>Encryption Key</strong> and <strong>User ID</strong>.</li>
+        <li>
+          Turn on <strong>TOTP</strong>: on login.5paisa.com go to <strong>Users › Settings › Profile › TOTP (Enable
+          External OTP)</strong>, or in the 5paisa app <strong>Settings › Account Settings › TOTP</strong>. Scan the QR code
+          with Google Authenticator. 5paisa logs you out on all your devices when you turn it on.
+        </li>
+        <li>
+          In Mintzy, connect 5paisa with the User Key, Encryption Key, User ID and your client code. Each morning, enter
+          your PIN and a fresh TOTP before 10:30 IST so your session starts with the 10:30 morning simulation.
+        </li>
       </ol>
     </div>
   );

@@ -77,7 +77,7 @@ export function pluginErrorMessage(
   // Gateway wrapper noise
   if (/plugin request failed|plugin returned status/.test(lower)) {
     if (status === 401 || /status 401/.test(lower)) {
-      return 'Broker rejected the login code. Enter a fresh 6-digit TOTP from your authenticator, and confirm your API key, client code, and PIN are correct.';
+      return help.loginRecheck;
     }
     if (status === 404 || /status 404/.test(lower)) {
       return 'This broker session expired. Go back and connect your credentials again.';
@@ -88,6 +88,24 @@ export function pluginErrorMessage(
     return fallback;
   }
 
+  // 5paisa login refusals. The engine words them "<lead> (5paisa login step N: <5paisa's text>)"
+  // (mintzy-plugin-5paisa fivepaisa/auth.py); these strings come only from that engine.
+  // They go first: 5paisa answers a wrong Encryption Key or User ID with "Token Expired.",
+  // and the engine leads a disabled NSE segment with "Access denied", which the general
+  // checks below would read as an expired session and an IP problem.
+  if (/invalid api key \(5paisa login step 1/.test(lower)) {
+    return '5paisa did not accept your User Key. Check it on xstream.5paisa.com under your API app, then connect again.';
+  }
+  if (/5paisa login step 2: token expired/.test(lower)) {
+    return '5paisa did not accept your Encryption Key or User ID. Check them on xstream.5paisa.com under your API app, then connect again.';
+  }
+  if (/5paisa login step 2: keys belong to client/.test(lower)) {
+    return 'These 5paisa keys belong to a different client code than the one you entered. Check the client code, or use the keys from that account’s Xstream app.';
+  }
+  if (/5paisa login step 2: allownsecash/.test(lower)) {
+    return 'NSE cash (equity) trading is not active on your 5paisa account. Activate it with 5paisa, then connect again.';
+  }
+
   // Broker refusals, most specific first. Same wording as the engine's error events.
   if (/no static egress ip|egress prox/.test(lower)) {
     return 'Mintzy cannot reach your broker right now. This is on Mintzy’s side, not your account. Please try again shortly, or contact Mintzy support if it continues.';
@@ -96,7 +114,7 @@ export function pluginErrorMessage(
     return help.staticIp;
   }
   if (/invalid mpin|wrong mpin|ab1007|invalid pin/.test(lower)) {
-    return 'Your broker rejected the MPIN / PIN. Too many wrong attempts can lock the account for the day. Check it and try again.';
+    return help.pin;
   }
   if (/forbidden|status: 403|access denied|permission denied/.test(lower)) {
     return 'Your broker refused access for this account. Check the allowed IPs and trading permission on your broker API app, then try again.';
@@ -145,6 +163,11 @@ export function pluginErrorMessage(
   }
   if (/no trading logs|tradebook not found|final tradebook not found/i.test(lower)) {
     return 'No trade history is available for this session yet.';
+  }
+
+  // axios's own timeout text ("timeout of 60000ms exceeded")
+  if (/timeout of \d+ms exceeded/.test(lower)) {
+    return 'Mintzy took too long to answer. Check your connection and try again.';
   }
 
   // Generic HTTP / network phrasing from axios
