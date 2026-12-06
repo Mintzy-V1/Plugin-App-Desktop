@@ -1,19 +1,20 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
+/**
+ * The only bridge between the page and the main process. Keep it minimal:
+ * every channel here has a validated handler in ipc.js.
+ */
 contextBridge.exposeInMainWorld('mintzy', {
   auth: {
-    login: (apiKey) => ipcRenderer.invoke('auth:login', apiKey),
-    logout: () => ipcRenderer.invoke('auth:logout'),
-    check: () => ipcRenderer.invoke('auth:check'),
-  },
-  navigation: {
-    showTerminal: () => ipcRenderer.send('nav:show-terminal'),
-    showError: (type) => ipcRenderer.send('nav:show-error', type),
-    showLogin: () => ipcRenderer.send('nav:show-login'),
-  },
-  window: {
-    getState: () => ipcRenderer.invoke('window:get-state'),
-    saveState: (bounds) => ipcRenderer.send('window:save-state', bounds),
+    getToken: () => ipcRenderer.invoke('auth:get-token'),
+    setToken: (token) => ipcRenderer.invoke('auth:set-token', token),
+    clearToken: () => ipcRenderer.invoke('auth:clear-token'),
+    /** Tray "Logout". Returns an unsubscribe function. */
+    onLogoutRequested: (callback) => {
+      const listener = () => callback();
+      ipcRenderer.on('auth:logout-requested', listener);
+      return () => ipcRenderer.removeListener('auth:logout-requested', listener);
+    },
   },
   app: {
     getVersion: () => ipcRenderer.invoke('app:get-version'),
@@ -30,8 +31,5 @@ contextBridge.exposeInMainWorld('mintzy', {
     getNotifications: () => ipcRenderer.invoke('system:get-notifications'),
     setNotifications: (enable) => ipcRenderer.invoke('system:set-notifications', enable),
     showNotification: (title, body) => ipcRenderer.send('system:show-notification', { title, body }),
-    onResume: (callback) => {
-      ipcRenderer.on('system:resume', () => callback());
-    },
   },
 });

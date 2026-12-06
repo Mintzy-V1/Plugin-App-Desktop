@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { adminApi } from '../../lib/adminApi';
 import { parseSessionEvents, type SessionEvent } from '../../lib/sessionEvents';
-import SessionNotifications from '../../components/plugin/SessionNotifications';
+import SessionNotifications from '../plugin/SessionNotifications';
 import { LoadError, Pager, Spinner, inputClass, secondaryButtonClass } from './adminFormat';
 
 const PAGE_SIZE = 100;

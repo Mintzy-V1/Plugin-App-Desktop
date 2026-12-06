@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Activity, AlertTriangle, CheckCircle2, Clock, Pause, Play, RefreshCw, XCircle } from 'lucide-react';
-import { useSessionDataSource } from '../../lib/sessionDataSource';
+import { useSessionDataSource } from '../../context/SessionDataSourceContext';
 import {
   EXIT_ACTIONS, engineHealth, ordersHealth, parseEngineState, pricesHealth,
   type EngineState, type Health,

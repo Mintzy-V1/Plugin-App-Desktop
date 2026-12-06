@@ -1,47 +1,53 @@
 import axios from 'axios';
-
-const API_BASE = import.meta.env.VITE_API_URL || 'https://gateway.mintzy.in';
+import { API_BASE } from './config';
+import { clearToken, getToken, setToken } from './authToken';
 
 const api = axios.create({
   baseURL: API_BASE,
-  withCredentials: true,
   timeout: 60000,
 });
 
 api.interceptors.request.use((config) => {
-  const token = localStorage.getItem('mintzy_token');
+  const token = getToken();
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }
   return config;
 });
 
+/** One refresh at a time: concurrent 401s share the same call. */
+let refreshing: Promise<string | null> | null = null;
+
+function refreshToken(): Promise<string | null> {
+  const current = getToken();
+  if (!current) return Promise.resolve(null);
+  refreshing ??= axios
+    .post(`${API_BASE}/api/v1/users/refresh`, {}, { headers: { Authorization: `Bearer ${current}` } })
+    .then(res => (typeof res.data?.jwt === 'string' ? res.data.jwt : null))
+    .catch(() => null)
+    .finally(() => { refreshing = null; });
+  return refreshing;
+}
+
 api.interceptors.response.use(
   (res) => {
     const refreshedToken = res.headers['x-refreshed-jwt'];
-    if (refreshedToken) {
-      localStorage.setItem('mintzy_token', refreshedToken);
+    if (typeof refreshedToken === 'string' && refreshedToken) {
+      setToken(refreshedToken);
     }
     return res;
   },
   async (error) => {
     const req = error.config;
-    if (error.response?.status !== 401 || req._retry) return Promise.reject(error);
+    if (!req || error.response?.status !== 401 || req._retry) return Promise.reject(error);
     req._retry = true;
-    try {
-      const refreshToken = localStorage.getItem('mintzy_token');
-      if (!refreshToken) throw new Error('No token');
-      const res = await axios.post(`${API_BASE}/api/v1/users/refresh`, {}, {
-        headers: { Authorization: `Bearer ${refreshToken}` },
-      });
-      const newToken = res.data?.jwt;
-      if (newToken) {
-        localStorage.setItem('mintzy_token', newToken);
-        req.headers.Authorization = `Bearer ${newToken}`;
-        return api(req);
-      }
-    } catch {}
-    localStorage.removeItem('mintzy_token');
+    const newToken = await refreshToken();
+    if (newToken) {
+      setToken(newToken);
+      req.headers.Authorization = `Bearer ${newToken}`;
+      return api(req);
+    }
+    clearToken();
     window.dispatchEvent(new CustomEvent('auth:expired'));
     return Promise.reject(error);
   }

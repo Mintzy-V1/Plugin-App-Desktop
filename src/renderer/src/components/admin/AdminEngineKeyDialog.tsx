@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { KeyRound } from 'lucide-react';
-import { useDialogFocus } from '../../components/ui/useDialogFocus';
+import { useDialogFocus } from '../../hooks/useDialogFocus';
 import { inputClass } from './adminFormat';
 
 /**

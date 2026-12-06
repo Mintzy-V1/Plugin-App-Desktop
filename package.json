@@ -11,11 +11,13 @@
     "build:renderer": "vite build",
     "build": "npm run build:renderer && npm run generate-icon && electron-builder --win --x64",
     "build:dir": "npm run build:renderer && npm run generate-icon && electron-builder --win --x64 --dir",
-    "postinstall": "electron-builder install-app-deps"
+    "postinstall": "electron-builder install-app-deps",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "build": {
     "appId": "com.mintzy.plugin-desktop",
     "productName": "Mintzy Plugin",
+    "copyright": "Copyright (c) 2026 Mintzy V1",
     "directories": {
       "output": "release",
       "buildResources": "build"
@@ -23,6 +25,7 @@
     "files": [
       "src/main/**/*",
       "dist/renderer/**/*",
+      "!dist/renderer/**/*.map",
       "package.json",
       "assets/**/*"
     ],
@@ -62,22 +65,20 @@
     "@types/react": "^19.2.17",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^6.0.3",
+    "axios": "^1.18.1",
     "electron": "^43.1.1",
     "electron-builder": "^26.15.3",
+    "exceljs": "4.4.0",
+    "lightweight-charts": "^5.2.1",
+    "lucide-react": "^1.25.0",
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7",
+    "recharts": "^3.9.2",
     "tailwindcss": "^4.3.3",
     "typescript": "^7.0.2",
     "vite": "^8.1.5"
   },
   "dependencies": {
-    "axios": "^1.18.1",
-    "electron-store": "^11.0.2",
-    "electron-updater": "^6.8.9",
-    "exceljs": "4.4.0",
-    "framer-motion": "^12.42.2",
-    "lightweight-charts": "^5.2.1",
-    "lucide-react": "^1.25.0",
-    "react": "^19.2.7",
-    "react-dom": "^19.2.7",
-    "recharts": "^3.9.2"
+    "electron-updater": "^6.8.9"
   }
 }

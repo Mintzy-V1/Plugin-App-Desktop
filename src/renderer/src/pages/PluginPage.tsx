@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Code2, Plus } from 'lucide-react';
 import ConnectBrokerForm, { brokerFromProfile } from '../components/plugin/ConnectBrokerForm';
 import { brokerInfo } from '../lib/brokers';
@@ -13,7 +13,7 @@ import ConfirmDialog from '../components/ui/ConfirmDialog';
 import { useToast } from '../components/ui/Toast';
 import { pluginApi } from '../lib/pluginApi';
 import type { TradingSession } from '../lib/pluginApi';
-import { isLiveSessionStatus, isConfigurableSessionStatus, isTerminalSessionStatus } from '../lib/sessionStatus';
+import { isConfigurableSessionStatus, isTerminalSessionStatus } from '../lib/sessionStatus';
 import { pluginErrorMessage } from '../lib/pluginErrors';
 import { buildStartPayloadFromConfiguration } from '../lib/pluginTradingConfig';
 import { pickCash, rememberBrokerCash } from '../lib/brokerCash';
@@ -75,21 +75,28 @@ export default function PluginPage({ initialSession = null }: { initialSession?:
     setView(reqTotp ? '2fa' : 'config');
   };
 
+  const selectedIdRef = useRef<string | null>(null);
+
   const handleSelectSession = (s: TradingSession) => {
     if (!s.python_session_id) {
       toast.error('This session has no ID and cannot be opened.');
       return;
     }
 
-    setSessionId(s.python_session_id);
+    const id = s.python_session_id;
+    selectedIdRef.current = id;
+    setSessionId(id);
     setSessionStatus(s.status);
     setFreeCash(null);
 
-    pluginApi.getSessionStatus(s.python_session_id).then(res => {
+    pluginApi.getSessionStatus(id).then(res => {
+      // The user may have opened another session while this was loading.
+      if (selectedIdRef.current !== id) return;
       const cash = pickCash(res.data);
       if (cash != null) {
         setFreeCash(cash);
-        rememberBrokerCash(cash);
+        // An ended session's cash is stale; only a current session updates the remembered value.
+        if (!isTerminalSessionStatus(s.status)) rememberBrokerCash(cash);
       }
     }).catch(() => {});
 

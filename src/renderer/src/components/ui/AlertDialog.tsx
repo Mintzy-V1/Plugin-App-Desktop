@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { AlertOctagon, AlertTriangle, Check, Copy } from 'lucide-react';
-import { useDialogFocus } from './useDialogFocus';
-import { useAlarm } from './useAlarm';
+import { useDialogFocus } from '../../hooks/useDialogFocus';
+import { useAlarm } from '../../hooks/useAlarm';
 
 export interface AlertAction {
   label: string;

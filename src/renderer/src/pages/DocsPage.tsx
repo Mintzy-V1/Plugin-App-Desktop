@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type MouseEvent } from 'react';
 import { BookOpen } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { brokerFromProfile } from '../components/plugin/ConnectBrokerForm';
-import { buildGuide } from './docsGuide';
+import { buildGuide } from '../content/docsGuide';
 
 function scrollParent(el: HTMLElement | null): HTMLElement | null {
   let node = el?.parentElement ?? null;

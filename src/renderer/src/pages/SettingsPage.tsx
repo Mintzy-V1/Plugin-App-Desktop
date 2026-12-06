@@ -7,29 +7,7 @@ import { Toggle } from '../components/ui/Field';
 import { ThemeToggle } from '../components/ui/ThemeToggle';
 import { useToast } from '../components/ui/Toast';
 
-interface UpdateCheckResult {
-  status: 'checking' | 'up-to-date' | 'available' | 'downloaded' | 'error';
-  version?: string;
-  message: string;
-}
-
-interface MintzyBridge {
-  app?: {
-    getVersion: () => Promise<string>;
-    checkForUpdates: () => Promise<UpdateCheckResult>;
-    installUpdate: () => Promise<{ success: boolean; message?: string }>;
-  };
-  system?: {
-    getAutoLaunch: () => Promise<boolean>;
-    setAutoLaunch: (enable: boolean) => Promise<{ success: boolean }>;
-    getMinimizeToTray: () => Promise<boolean>;
-    setMinimizeToTray: (enable: boolean) => Promise<{ success: boolean }>;
-    getNotifications: () => Promise<boolean>;
-    setNotifications: (enable: boolean) => Promise<{ success: boolean }>;
-  };
-}
-
-const bridge = (window as unknown as { mintzy?: MintzyBridge }).mintzy;
+const bridge = window.mintzy;
 
 export default function SettingsPage({ showBilling = true }: { showBilling?: boolean }) {
   const toast = useToast();

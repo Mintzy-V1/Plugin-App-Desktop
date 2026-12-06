@@ -1,4 +1,12 @@
+import { decodeJwtPayload, getToken } from './authToken';
+
 const STORAGE_KEY = 'mintzy.broker.cash';
+
+/** The remembered figure belongs to one Mintzy account; another account on this PC never sees it. */
+function currentUserId(): string | null {
+  const id = decodeJwtPayload(getToken())?.userId;
+  return typeof id === 'string' ? id : null;
+}
 
 export function pickCash(...sources: unknown[]): number | null {
   for (const src of sources) {
@@ -37,9 +45,10 @@ export function pickCash(...sources: unknown[]): number | null {
 }
 
 export function rememberBrokerCash(value: number | null | undefined): void {
-  if (value == null || !Number.isFinite(value)) return;
+  const userId = currentUserId();
+  if (value == null || !Number.isFinite(value) || !userId) return;
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ value, updatedAt: Date.now() }));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ value, userId, updatedAt: Date.now() }));
   } catch { /* ignore quota / private mode */ }
 }
 
@@ -47,7 +56,9 @@ export function readRememberedBrokerCash(): number | null {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as { value?: unknown };
+    const parsed = JSON.parse(raw) as { value?: unknown; userId?: unknown };
+    const userId = currentUserId();
+    if (!userId || parsed?.userId !== userId) return null;
     const n = Number(parsed?.value);
     return Number.isFinite(n) ? n : null;
   } catch {

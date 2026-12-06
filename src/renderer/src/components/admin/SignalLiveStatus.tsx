@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Radio, WifiOff } from 'lucide-react';
 import { adminApi, type SignalLiveStatus } from '../../lib/adminApi';
-import { Card } from '../../components/ui/Card';
-import { StatusPill } from '../../components/ui/StatusPill';
+import { Card } from '../ui/Card';
+import { StatusPill } from '../ui/StatusPill';
 import { formatMoney, pnlClass } from './adminFormat';
 
 const POLL_MS = 10000;

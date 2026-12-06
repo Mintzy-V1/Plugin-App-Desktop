@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { ChevronRight, Download, Loader2, Search, X } from 'lucide-react';
 import type { TradingSession } from '../../lib/pluginApi';
 import { Pagination } from '../ui/Pagination';
-import { usePagination } from '../../lib/usePagination';
+import { usePagination } from '../../hooks/usePagination';
 import { isConfigurableSessionStatus, isLiveSessionStatus, sessionStatusBadgeClass, sessionStatusLabel } from '../../lib/sessionStatus';
 
 type Group = 'all' | 'live' | 'ready' | 'closed';

@@ -1,5 +1,5 @@
 import { Pagination } from '../ui/Pagination';
-import { usePagination } from '../../lib/usePagination';
+import { usePagination } from '../../hooks/usePagination';
 import { useState } from 'react';
 import { BellOff, ChevronDown, ChevronRight, Copy } from 'lucide-react';
 import { SEVERITY_LABEL, SEVERITY_STYLE, eventActionFor, type SessionEvent } from '../../lib/sessionEvents';

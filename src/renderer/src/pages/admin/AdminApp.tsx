@@ -11,7 +11,7 @@ import AdminDayReportPage from './AdminDayReportPage';
 import AdminAuditPage from './AdminAuditPage';
 import SettingsPage from '../SettingsPage';
 import { ErrorBoundary } from '../../components/ui/ErrorBoundary';
-import { LoadError } from './adminFormat';
+import { LoadError } from '../../components/admin/adminFormat';
 
 const VIEW_META: Record<AdminNavItem, { title: string; subtitle: string }> = {
   live: { title: 'Live sessions', subtitle: 'Every account trading, simulating or scheduled right now' },

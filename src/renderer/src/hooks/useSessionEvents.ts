@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useSessionDataSource } from './sessionDataSource';
+import { useSessionDataSource } from '../context/SessionDataSourceContext';
 import {
   latestEventTime,
   loadSeen,
@@ -10,7 +10,7 @@ import {
   saveSeen,
   unseenEvents,
   type SessionEvent,
-} from './sessionEvents';
+} from '../lib/sessionEvents';
 
 interface Options {
   /** Ended session: poll slowly and never pop anything up */
@@ -37,7 +37,6 @@ export function useSessionEvents(sessionId: string, { readOnly, onWarning }: Opt
   const [loaded, setLoaded] = useState(false);
   const [seen, setSeen] = useState(() => loadSeen(sessionId));
   const cursorRef = useRef<string | null>(null);
-  const inFlightRef = useRef(false);
   const notifiedRef = useRef<Set<string>>(new Set());
   const onWarningRef = useRef(onWarning);
   onWarningRef.current = onWarning;
@@ -50,10 +49,12 @@ export function useSessionEvents(sessionId: string, { readOnly, onWarning }: Opt
     setLoaded(false);
     setSeen(loadSeen(sessionId));
     cursorRef.current = null;
+    // Per effect run: a request still pending for the previous session must not block this one.
+    let inFlight = false;
 
     const poll = async () => {
-      if (inFlightRef.current) return;
-      inFlightRef.current = true;
+      if (inFlight) return;
+      inFlight = true;
       try {
         const res = await source.getSessionEvents(sessionId, cursorRef.current);
         if (cancelled) return;
@@ -70,7 +71,7 @@ export function useSessionEvents(sessionId: string, { readOnly, onWarning }: Opt
       } catch {
         // Older gateway (no route) or offline: keep what we have
       } finally {
-        inFlightRef.current = false;
+        inFlight = false;
         if (!cancelled) setLoaded(true);
       }
     };

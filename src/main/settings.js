@@ -12,9 +12,11 @@ function getPath() {
 function getSettings() {
   try {
     if (fs.existsSync(getPath())) {
-      return { ...DEFAULTS, ...JSON.parse(fs.readFileSync(getPath(), 'utf-8')) };
+      const saved = JSON.parse(fs.readFileSync(getPath(), 'utf-8'));
+      if (saved && typeof saved === 'object' && !Array.isArray(saved)) return { ...DEFAULTS, ...saved };
     }
-  } catch (e) {
+  } catch (err) {
+    console.error('Could not read settings; using defaults:', err);
   }
   return { ...DEFAULTS };
 }
@@ -23,7 +25,8 @@ function setSetting(key, value) {
   const settings = { ...getSettings(), [key]: value };
   try {
     fs.writeFileSync(getPath(), JSON.stringify(settings), 'utf-8');
-  } catch (e) {
+  } catch (err) {
+    console.error('Could not save settings:', err);
   }
   return settings;
 }

@@ -1,4 +1,5 @@
 import api from './api';
+import { decodeJwtPayload, getToken } from './authToken';
 
 import { brokerFromName, brokerInfo } from './brokers';
 import type { BrokerOrUnsupported } from './brokers';
@@ -11,14 +12,9 @@ export const UNSUPPORTED_BROKER_MESSAGE =
 
 /** The broker from the JWT onboard claim (see lib/brokers.ts brokerFromName). */
 export const getBrokerKey = (): BrokerKey => {
-  try {
-    const token = localStorage.getItem('mintzy_token');
-    if (token) {
-      const payload = JSON.parse(atob(token.split('.')[1]));
-      return brokerFromName(payload.broker);
-    }
-  } catch {}
-  // No broker claim (older accounts) has always meant Angel One.
+  const payload = decodeJwtPayload(getToken());
+  if (payload) return brokerFromName(typeof payload.broker === 'string' ? payload.broker : null);
+  // No token yet (signed out) or an unreadable one: the gateway answers 401 either way.
   return 'angle_one';
 };
 
@@ -35,6 +31,9 @@ export function supportsPyramidPnl(): boolean {
 export function supportsExitedSymbols(): boolean {
   return supportsPyramidPnl();
 }
+
+/** Ids and symbols go into URL paths; encode them so they can't change the route. */
+const enc = encodeURIComponent;
 
 const getBase = () => {
   const key = getBrokerKey();
@@ -304,31 +303,31 @@ export const pluginApi = {
 
   stopTrading(sessionId: string) {
     // Stop squares off first; the gateway allows 150s for it
-    return api.post(`${getBase()}/stop/${sessionId}`, undefined, { timeout: 160000 });
+    return api.post(`${getBase()}/stop/${enc(sessionId)}`, undefined, { timeout: 160000 });
   },
 
   stopSession(sessionId: string) {
-    return api.post(`${getBase()}/sessions/${sessionId}/stop`);
+    return api.post(`${getBase()}/sessions/${enc(sessionId)}/stop`);
   },
 
   /** Close a session that has not started trading (e.g. from the config form). */
   abandonSession(sessionId: string) {
-    return api.post(`${getBase()}/trading/${sessionId}/abandon`);
+    return api.post(`${getBase()}/trading/${enc(sessionId)}/abandon`);
   },
 
   exitSymbol(sessionId: string, symbol: string) {
-    return api.post(`${getBase()}/${sessionId}/exit-symbol/${symbol}`);
+    return api.post(`${getBase()}/${enc(sessionId)}/exit-symbol/${enc(symbol)}`);
   },
 
   /** The engine's health and working orders (lib/engineState). */
   getEngineState(sessionId: string) {
-    return api.get<Record<string, unknown>>(`${getBase()}/${sessionId}/engine-state`, { timeout: 12000 });
+    return api.get<Record<string, unknown>>(`${getBase()}/${enc(sessionId)}/engine-state`, { timeout: 12000 });
   },
 
   /** One-click control on the running engine: cancel_order, pause, resume, exit_urgent, adopt, mark_closed, preflight. */
   engineControl(sessionId: string, action: string, body: Record<string, unknown> = {}) {
     return api.post<{ success: boolean; message?: string; queued?: boolean }>(
-      `${getBase()}/${sessionId}/control/${action}`, body, { timeout: 20000 },
+      `${getBase()}/${enc(sessionId)}/control/${enc(action)}`, body, { timeout: 20000 },
     );
   },
 
@@ -341,11 +340,11 @@ export const pluginApi = {
   },
 
   getSessionById(id: string) {
-    return api.get(`${getBase()}/trading/sessions/${id}`);
+    return api.get(`${getBase()}/trading/sessions/${enc(id)}`);
   },
 
   deleteSession(id: string) {
-    return api.delete(`${getBase()}/tradingsession/${id}`);
+    return api.delete(`${getBase()}/tradingsession/${enc(id)}`);
   },
 
   getPnlAggregate(year?: number, month?: number) {
@@ -367,13 +366,13 @@ export const pluginApi = {
 
   /** Plugin DB session status document (object with nested `status`, optional `free_cash`). */
   getSessionStatus(sessionId: string) {
-    return api.get<Record<string, unknown>>(`${getBase()}/sessions/${sessionId}/status`);
+    return api.get<Record<string, unknown>>(`${getBase()}/sessions/${enc(sessionId)}/status`);
   },
 
   /** Live trade rows from the plugin engine (preferred for the Trade Logs tab). */
   getSessionTrades(sessionId: string) {
     return api.get<Record<string, unknown>[] | { logs?: Record<string, unknown>[]; rows?: Record<string, unknown>[] }>(
-      `${getBase()}/sessions/${sessionId}/trades`
+      `${getBase()}/sessions/${enc(sessionId)}/trades`
     );
   },
 
@@ -382,7 +381,7 @@ export const pluginApi = {
    * 48h after the session ends). `since` returns only events changed after it.
    */
   getSessionEvents(sessionId: string, since?: string | null) {
-    return api.get<unknown>(`${getBase()}/sessions/${sessionId}/events`, { params: { since: since || undefined } });
+    return api.get<unknown>(`${getBase()}/sessions/${enc(sessionId)}/events`, { params: { since: since || undefined } });
   },
 
   /**
@@ -401,7 +400,7 @@ export const pluginApi = {
 
   /** Current live P&L, including per-symbol `data.symbols`. */
   getLivePnl(sessionId: string) {
-    return api.get<LivePnlResponse>(`${getBase()}/trading/live-pnl/${sessionId}`);
+    return api.get<LivePnlResponse>(`${getBase()}/trading/live-pnl/${enc(sessionId)}`);
   },
 
   /**
@@ -414,14 +413,14 @@ export const pluginApi = {
    */
   getLivePnlHistory(sessionId: string, date?: string, step?: number) {
     return api.get<{ success: boolean; snapshots: PnlSnapshot[] }>(
-      `${getBase()}/trading/live-pnl/${sessionId}/history`,
+      `${getBase()}/trading/live-pnl/${enc(sessionId)}/history`,
       { params: { date, step } }
     );
   },
 
   /** Simulation P&L at the pyramid snapshot. Live P&L does not include this. */
   getPyramidPnl(sessionId: string) {
-    return api.get<Record<string, unknown>>(`${getBase()}/trading/pyramid-pnl/${sessionId}`);
+    return api.get<Record<string, unknown>>(`${getBase()}/trading/pyramid-pnl/${enc(sessionId)}`);
   },
 
   /** Symbols the engine exited for RMS / risk — often missing from the trade log. */
@@ -432,16 +431,16 @@ export const pluginApi = {
       count?: number;
       symbols?: Record<string, unknown>[];
       message?: string;
-    }>(`${getBase()}/trading/exited-symbols/${sessionId}`);
+    }>(`${getBase()}/trading/exited-symbols/${enc(sessionId)}`);
   },
 
   downloadTradebook(sessionId: string) {
-    return api.get<Blob>(`${getBase()}/trading/${sessionId}/final-tradebook`, { responseType: 'blob' });
+    return api.get<Blob>(`${getBase()}/trading/${enc(sessionId)}/final-tradebook`, { responseType: 'blob' });
   },
 
   /** Stored trading-logs CSV from the plugin DB (works for ended sessions). */
   downloadSessionLogs(sessionId: string) {
-    return api.get<Blob>(`${getBase()}/sessions/${sessionId}/download`, { responseType: 'blob' });
+    return api.get<Blob>(`${getBase()}/sessions/${enc(sessionId)}/download`, { responseType: 'blob' });
   },
 
   getSavedConfigs() {
@@ -457,11 +456,11 @@ export const pluginApi = {
     description?: string;
     configuration?: Record<string, unknown>;
   }) {
-    return api.put(`${getBase()}/saved-configurations/${id}`, data);
+    return api.put(`${getBase()}/saved-configurations/${enc(id)}`, data);
   },
 
   deleteSavedConfig(id: string) {
-    return api.delete(`${getBase()}/saved-configurations/${id}`);
+    return api.delete(`${getBase()}/saved-configurations/${enc(id)}`);
   },
 
   /** Set leverage multiplier (1–5) on a saved configuration for the active broker. */

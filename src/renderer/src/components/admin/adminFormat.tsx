@@ -1,4 +1,4 @@
-import { Pagination } from '../../components/ui/Pagination';
+import { Pagination } from '../ui/Pagination';
 import type { AdminBroker, SessionPhase } from '../../lib/adminApi';
 import { BROKERS } from '../../lib/brokers';
 

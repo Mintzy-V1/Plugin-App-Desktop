@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Eye } from 'lucide-react';
 import { adminApi, createAdminSessionSource, type AdminAccount, type AdminBroker, type AdminSession } from '../../lib/adminApi';
-import { SessionDataSourceProvider } from '../../lib/sessionDataSource';
+import { SessionDataSourceProvider } from '../../context/SessionDataSourceContext';
 import { isTerminalSessionStatus } from '../../lib/sessionStatus';
 import LiveSessionDashboard from '../../components/plugin/LiveSessionDashboard';
-import AdminSessionControls, { controlErrorMessage } from './AdminSessionControls';
-import AdminEngineKeyDialog from './AdminEngineKeyDialog';
+import AdminSessionControls, { controlErrorMessage } from '../../components/admin/AdminSessionControls';
+import AdminEngineKeyDialog from '../../components/admin/AdminEngineKeyDialog';
 import { useToast } from '../../components/ui/Toast';
 import type { EngineAction } from '../../components/plugin/EngineStatePanel';
-import { EmptyState, PhaseBadge, Spinner, brokerLabel, formatDateTime, secondaryButtonClass } from './adminFormat';
+import { EmptyState, PhaseBadge, Spinner, brokerLabel, formatDateTime, secondaryButtonClass } from '../../components/admin/adminFormat';
 
 interface Loaded {
   broker: AdminBroker;
