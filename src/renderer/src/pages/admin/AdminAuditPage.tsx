@@ -13,7 +13,18 @@ const ACTION_LABELS: Record<string, string> = {
   login_blocked: 'Sign-in blocked (rate limit)',
   key_created: 'Created key',
   key_revoked: 'Revoked key',
+  broker_account_assign: 'Changed engine assignment',
+  broker_account_swap: 'Swapped two accounts',
+  broker_account_cancel_pending: 'Cancelled a scheduled engine change',
+  broker_account_rename: 'Renamed a broker account',
+  engine_registered: 'Registered an engine',
+  engine_updated: 'Changed an engine',
+  engine_probed: 'Probed an engine',
 };
+
+function safeDecode(value: string): string {
+  try { return decodeURIComponent(value); } catch { return value; }
+}
 
 /** Human description of an audited request. */
 function describe(entry: AuditEntry): string {
@@ -27,6 +38,17 @@ function describe(entry: AuditEntry): string {
   if (path === '/audit') return 'Viewed audit log';
   if (path === '/me') return 'Checked session';
   if (/^\/users\/[^/]+$/.test(path)) return 'Viewed account';
+  if (path === '/engines') return entry.method === 'POST' ? 'Registered engine' : 'Viewed engines';
+  if (path === '/broker-accounts') return 'Viewed broker accounts';
+  const engine = /^\/engines\/([^/]+)(\/probe)?$/.exec(path);
+  if (engine) return engine[2] ? `Probed engine ${safeDecode(engine[1])}` : `Changed engine ${safeDecode(engine[1])}`;
+  const brokerAccount = /^\/broker-accounts\/([^/]+)(\/pending|\/history)?$/.exec(path);
+  if (brokerAccount) {
+    const key = safeDecode(brokerAccount[1]);
+    if (brokerAccount[2] === '/history') return `Viewed history of ${key}`;
+    if (brokerAccount[2] === '/pending') return `Cancelled scheduled change for ${key}`;
+    return `Changed engine assignment of ${key}`;
+  }
   if (path === '/signal/pyramid') return 'Viewed signal pyramid days';
   if (path === '/signal/status') return 'Viewed signal service status';
   const pyramidDay = /^\/signal\/pyramid\/(\d{4}-\d{2}-\d{2})$/.exec(path)?.[1];
