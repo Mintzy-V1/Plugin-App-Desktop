@@ -106,6 +106,7 @@ const FLEET_ERRORS: Record<string, string> = {
   strategy_unverified: 'This account’s engine VM has not reported which strategies it runs yet. It needs a release with /api/engine/info; probe it, then try again.',
   strategy_unsupported: 'This account’s engine VM does not run that strategy. Reload to see what it runs now.',
   session_active: 'This account has a session open today, so the change cannot take effect now. Choose "Next day".',
+  market_hours: 'Strategies cannot be changed during market hours (9:00 AM–3:30 PM IST, Monday to Friday). Try again after the close.',
   version_conflict: 'Someone changed this account since you opened it. Reload to see the latest state, then try again.',
 };
 

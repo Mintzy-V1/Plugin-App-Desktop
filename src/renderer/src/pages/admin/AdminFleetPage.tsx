@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowRight, History, Pencil, RefreshCw, Server } from 'lucide-react';
+import { ArrowRight, History, Lock, Pencil, RefreshCw, Server } from 'lucide-react';
 import { DataTable } from '../../components/ui/DataTable';
 import { StatusPill } from '../../components/ui/StatusPill';
 import ConfirmDialog from '../../components/ui/ConfirmDialog';
@@ -15,6 +15,7 @@ import {
 } from '../../components/admin/fleetFormat';
 import { adminApi, type BrokerAccount, type Engine, type EngineStatus } from '../../lib/adminApi';
 import { sessionStatusLabel } from '../../lib/sessionStatus';
+import { MARKET_LOCK_REASON, MARKET_LOCK_TEXT, cancelLockReason, isStrategyLockHours, strategyLockReason } from '../../lib/strategyLock';
 
 const STATUS_HELP: Record<EngineStatus, string> = {
   active: 'Its account can log in again.',
@@ -31,17 +32,6 @@ function SectionHeader({ title, subtitle, action }: { title: string; subtitle: s
       {action}
     </div>
   );
-}
-
-/** Why an account's strategy cannot be changed, or null when it can. */
-function strategyLock(account: BrokerAccount): string | null {
-  if (!account.engine) return 'Not set up on an engine VM';
-  if (account.engine.status === 'disabled') return 'Its engine VM is disabled';
-  if (!account.engine.strategies) return 'Its engine VM has not reported which strategies it runs';
-  if (account.engine.strategies.length < 2 && account.engine.strategies.includes(account.pending?.strategy ?? account.strategy ?? '')) {
-    return `Its engine VM runs only ${strategyLabel(account.engine.strategies[0])}`;
-  }
-  return null;
 }
 
 /** The strategies to offer: what the VM runs, plus the current one if the VM stopped listing it. */
@@ -69,6 +59,13 @@ export default function AdminFleetPage() {
   const [cancelling, setCancelling] = useState<string | null>(null);
   const [historyFor, setHistoryFor] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
+  /** Ticks so the market-hours lock opens and closes without a reload. */
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const id = setInterval(() => setNow(new Date()), 30_000);
+    return () => clearInterval(id);
+  }, []);
+  const marketLocked = isStrategyLockHours(now);
 
   const loadEngines = useCallback(async () => {
     try {
@@ -154,7 +151,7 @@ export default function AdminFleetPage() {
     <div className="page-stack">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="min-w-0 flex-1 text-[12px] text-muted">
-          Each account stays on its own engine VM (its broker-registered static IP). Choose the strategy it runs there: a change takes effect at its next broker login, and a running session keeps its strategy. Every change is kept in the account’s history and the audit log.
+          Each account stays on its own engine VM (its broker-registered static IP). Choose the strategy it runs there: a change takes effect at its next broker login, and a running session keeps its strategy. Nobody can change a strategy during market hours ({MARKET_LOCK_TEXT}). Every change is kept in the account’s history and the audit log.
         </p>
         <button type="button" onClick={refresh} disabled={refreshing} className={secondaryButtonClass}>
           {refreshing ? <Spinner className="h-3.5 w-3.5" /> : <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />} Refresh
@@ -166,6 +163,12 @@ export default function AdminFleetPage() {
         title="Broker accounts"
         subtitle="The strategy each account runs, today and from the next day"
       />
+      {marketLocked && (
+        <div role="status" className="flex items-start gap-2 rounded-lg border border-attention/40 bg-attention/10 px-3 py-2 text-[12px] text-ink">
+          <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-attention" aria-hidden="true" />
+          <p>Strategy changes are locked during market hours ({MARKET_LOCK_TEXT}), for everyone including the master. Changes already scheduled still take effect. They open again at 3:30 PM IST.</p>
+        </div>
+      )}
       {!accounts && !accountsFailed && <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted"><Spinner /> Loading accounts…</div>}
       {!accounts && accountsFailed && <LoadError title="Could not load broker accounts" onRetry={refresh} />}
       {accounts && accountsFailed && <LoadError title="Accounts could not refresh. What is shown may be out of date." onRetry={refresh} />}
@@ -202,7 +205,7 @@ export default function AdminFleetPage() {
               );
             } },
             { id: 'strategy', header: 'Strategy', cell: a => {
-              const lock = strategyLock(a);
+              const lock = strategyLockReason(a, now);
               const options = strategyOptions(a);
               const value = a.strategy ?? '';
               return (
@@ -214,7 +217,7 @@ export default function AdminFleetPage() {
                     {!value && <option value="">—</option>}
                     {options.map(s => <option key={s} value={s}>{strategyLabel(s)}</option>)}
                   </select>
-                  {lock && <p className="mt-1 max-w-56 text-[11px] text-muted">{lock}</p>}
+                  {lock && lock !== MARKET_LOCK_REASON && <p className="mt-1 max-w-56 text-[11px] text-muted">{lock}</p>}
                 </div>
               );
             } },
@@ -229,8 +232,9 @@ export default function AdminFleetPage() {
                   <p className="mt-0.5 text-xs text-muted" title={a.pending.reason}>
                     from {formatIstDay(a.pending.effective_from)}{a.pending.requested_by ? ` · by ${a.pending.requested_by}` : ''}
                   </p>
-                  <button type="button" onClick={() => setCancelling(a.account_key)}
-                    className="mt-1 text-xs font-semibold text-loss hover:underline">Cancel</button>
+                  <button type="button" onClick={() => setCancelling(a.account_key)} disabled={!!cancelLockReason(now)}
+                    title={cancelLockReason(now) ?? 'Cancel the scheduled change'}
+                    className="mt-1 text-xs font-semibold text-loss hover:underline disabled:cursor-not-allowed disabled:text-muted disabled:no-underline">Cancel</button>
                 </div>
               );
             } },

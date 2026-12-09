@@ -432,6 +432,7 @@ export type FleetErrorCode =
   | 'strategy_unverified'
   | 'strategy_unsupported'
   | 'session_active'
+  | 'market_hours'
   | 'version_conflict';
 
 export type StrategyEffective = 'now' | 'next_day';
