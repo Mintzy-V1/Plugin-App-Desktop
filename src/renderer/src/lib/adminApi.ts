@@ -329,22 +329,34 @@ export type SignalLiveStatus =
   };
 
 // --- Engine routing (gateway docs/engine-routing.md, "Admin API") --------------
+// Each broker account trades on its own engine VM (fixed: the VM holds the account's
+// broker-registered static IP). The master chooses which strategy (exp104, ...) the
+// account runs there, from the strategies that VM reports it can run.
 
-export type EngineStatus = 'active' | 'draining' | 'disabled';
+export type EngineStatus = 'active' | 'disabled';
 
-/** The gateway's last probe of an engine's /api/engine/info. */
+/** The gateway's latest health check of an engine. */
 export interface EngineProbe {
   ok: boolean;
   checked_at: string;
   error: string | null;
-  /** As the engine reports it; null on releases without /api/engine/info. */
-  strategy: string | null;
-  strategy_family: string | null;
+  /** false: an old release without /api/engine/info. */
+  info_supported: boolean;
+  active_sessions: number | null;
+}
+
+/** The engine's last successful GET /api/engine/info (kept while the VM is down). */
+export interface EngineInfo {
+  reported_at: string;
+  /** Engine code id, e.g. "kelly-opt". */
+  engine: string | null;
   code: string | null;
+  /** Strategies it can run, e.g. ["exp104"]. */
+  strategies: string[];
   release: string | null;
   service: string | null;
-  active_sessions: number | null;
-  /** Account the VM's static IP is pinned to (masked). */
+  max_sessions: number | null;
+  /** Account the VM's static IP slot is pinned to (masked). */
   egress_account: string | null;
 }
 
@@ -355,25 +367,22 @@ export interface Engine {
   base_url: string;
   /** Gateway broker id (angle_one, bear_street, ...). */
   broker: AdminBroker | string;
-  /** Expected strategy. */
-  strategy: string;
   status: EngineStatus;
   /** Null until the first probe. */
   probe: EngineProbe | null;
-  /** probe.ok and the reported strategy equals the expected one. */
-  verified: boolean;
+  /** Null until the engine first reports. */
+  info: EngineInfo | null;
   /** probe.ok and checked within 5 minutes. */
   healthy: boolean;
-  /** The account on it today; null when free. */
-  occupant: { account_key: string; label: string | null } | null;
-  /** A pending move onto it, or null. */
-  incoming: { account_key: string; label?: string | null; effective_from: string } | null;
+  /** info.strategies, or null when it never reported. */
+  strategies: string[] | null;
+  /** The account set up on this VM, or null. */
+  account: { account_key: string; label: string | null; strategy: string | null } | null;
   updated_at: string | null;
 }
 
 export interface BrokerAccountPending {
-  /** null = unassign. */
-  engine_key: string | null;
+  strategy: string;
   /** IST calendar day, YYYY-MM-DD. */
   effective_from: string;
   reason: string;
@@ -389,52 +398,55 @@ export interface BrokerAccount {
   client_code: string;
   /** The account holder's name, as the master entered it; may be empty. */
   label: string | null;
-  /** Effective today, or null. */
-  engine: { key: string; name: string; strategy: string } | null;
+  /** The account's VM, or null when it is not set up on one. */
+  engine: { key: string; name: string; status: EngineStatus | null; healthy: boolean; strategies: string[] | null } | null;
+  /** What it runs today. */
+  strategy: string | null;
   pending: BrokerAccountPending | null;
-  active_session: { session_id: string; status: string; created_at: string } | null;
+  active_session: { session_id: string; status: string; strategy: string | null; created_at: string } | null;
   version: number;
   updated_at: string | null;
   updated_by: string | null;
 }
 
-export type BrokerAccountHistoryAction = 'create' | 'assign' | 'schedule' | 'apply' | 'cancel' | 'label';
+export type BrokerAccountHistoryAction = 'create' | 'strategy' | 'schedule' | 'apply' | 'cancel' | 'label';
 
 export interface BrokerAccountHistoryRow {
   at: string;
   action: BrokerAccountHistoryAction | string;
-  from_engine: string | null;
-  to_engine: string | null;
+  engine_key: string | null;
+  from_strategy: string | null;
+  to_strategy: string | null;
   effective_from: string | null;
   reason: string | null;
   actor: { role: AdminRole | string; adminName?: string | null } | null;
 }
 
 /** `details.code` of a refused engine or broker-account write. */
-export type AssignmentErrorCode =
+export type FleetErrorCode =
   | 'validation'
+  | 'account_not_found'
+  | 'no_engine'
   | 'engine_not_found'
   | 'engine_inactive'
-  | 'engine_unhealthy'
-  | 'broker_mismatch'
-  | 'strategy_mismatch'
-  | 'engine_occupied'
+  | 'strategy_unverified'
+  | 'strategy_unsupported'
   | 'session_active'
   | 'version_conflict';
 
-export type AssignmentEffective = 'now' | 'next_day';
+export type StrategyEffective = 'now' | 'next_day';
 
-/** Changes an existing account's engine. (Accounts and engines are created by the gateway's import script.) */
-export interface PutBrokerAccountBody {
-  engine_key: string | null;
-  effective: AssignmentEffective;
+/** Changes the strategy an account runs on its engine. */
+export interface SetStrategyBody {
+  strategy: string;
+  effective: StrategyEffective;
   /** 3-500 characters. */
   reason: string;
   /** The version read. */
   version: number;
 }
 
-export type UpdateEngineBody = Partial<Pick<Engine, 'name' | 'base_url' | 'strategy' | 'status'>>;
+export type UpdateEngineBody = Partial<Pick<Engine, 'name' | 'base_url' | 'status'>>;
 
 /** `details.code` from a gateway error body, if any. */
 export function adminErrorCode(err: unknown): string | null {
@@ -543,13 +555,13 @@ export const adminApi = {
   listBrokerAccounts() {
     return adminHttp.get<{ success: boolean; accounts: BrokerAccount[] }>('/broker-accounts');
   },
-  /** Creates the account (no version) or changes its engine (the version read). */
-  putBrokerAccount(accountKey: string, body: PutBrokerAccountBody) {
+  /** Sets the strategy the account runs, now (its next login) or from the next IST day. */
+  setBrokerAccountStrategy(accountKey: string, body: SetStrategyBody) {
     return adminHttp.put<{ success: boolean; account: BrokerAccount; applied: 'now' | 'scheduled'; effective_from: string }>(
-      `/broker-accounts/${enc(accountKey)}`, body,
+      `/broker-accounts/${enc(accountKey)}/strategy`, body,
     );
   },
-  /** Renames the account (its label); the engine and any scheduled change stay as they are. */
+  /** Renames the account (its label); nothing else changes. */
   renameBrokerAccount(accountKey: string, body: { label: string; version: number }) {
     return adminHttp.patch<{ success: boolean; account: BrokerAccount }>(`/broker-accounts/${enc(accountKey)}`, body);
   },

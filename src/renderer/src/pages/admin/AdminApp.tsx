@@ -19,7 +19,7 @@ const VIEW_META: Record<AdminNavItem, { title: string; subtitle: string }> = {
   accounts: { title: 'Accounts', subtitle: 'All Mintzy accounts and their sessions' },
   report: { title: 'Day report', subtitle: 'After the close: fills, slippage, unfilled orders, exits, alerts and manual actions per session' },
   pyramid: { title: 'Signal pyramid', subtitle: 'Which symbols the signal service pyramided each day, and with how much capital' },
-  fleet: { title: 'Fleet', subtitle: 'Which engine VM, and so which strategy, each broker account trades on' },
+  fleet: { title: 'Fleet', subtitle: 'Which strategy each broker account runs on its engine VM' },
   keys: { title: 'Admin keys', subtitle: 'Create and revoke per-admin keys' },
   audit: { title: 'Audit log', subtitle: 'Who viewed what, and when' },
   settings: { title: 'Settings', subtitle: 'Appearance and desktop preferences' },

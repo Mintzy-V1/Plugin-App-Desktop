@@ -4,21 +4,21 @@ import { DataTable } from '../../components/ui/DataTable';
 import { StatusPill } from '../../components/ui/StatusPill';
 import ConfirmDialog from '../../components/ui/ConfirmDialog';
 import { useToast } from '../../components/ui/Toast';
-import AssignmentDialog from '../../components/admin/AssignmentDialog';
+import StrategyDialog from '../../components/admin/StrategyDialog';
 import { AccountHistoryDrawer, CancelPendingDialog, RenameAccountDialog } from '../../components/admin/FleetDialogs';
 import {
   EmptyState, LoadError, Spinner, brokerLabel, formatDateTime, inputClass, secondaryButtonClass,
 } from '../../components/admin/adminFormat';
 import {
-  AccountName, ENGINE_STATUS_LABELS, EngineStatusBadge, HealthBadge, accountText, VerificationBadge, fleetErrorMessage, formatIstDay, shortSha,
+  AccountName, ENGINE_STATUS_LABELS, EngineStatusBadge, HealthBadge, StrategyChips, accountText, engineHealth,
+  fleetErrorMessage, formatIstDay, shortSha, strategyLabel,
 } from '../../components/admin/fleetFormat';
 import { adminApi, type BrokerAccount, type Engine, type EngineStatus } from '../../lib/adminApi';
 import { sessionStatusLabel } from '../../lib/sessionStatus';
 
 const STATUS_HELP: Record<EngineStatus, string> = {
-  active: 'It can take an account again.',
-  draining: 'It takes no new account. The account on it keeps running until you move it.',
-  disabled: 'It takes no account. Move the account on it first, or it cannot be routed anywhere.',
+  active: 'Its account can log in again.',
+  disabled: 'Its account cannot log in until you set it back to active (once the gateway routes from the database).',
 };
 
 function SectionHeader({ title, subtitle, action }: { title: string; subtitle: string; action?: React.ReactNode }) {
@@ -33,7 +33,25 @@ function SectionHeader({ title, subtitle, action }: { title: string; subtitle: s
   );
 }
 
-/** Master only: which engine VM (and so which strategy) each broker account trades on. */
+/** Why an account's strategy cannot be changed, or null when it can. */
+function strategyLock(account: BrokerAccount): string | null {
+  if (!account.engine) return 'Not set up on an engine VM';
+  if (account.engine.status === 'disabled') return 'Its engine VM is disabled';
+  if (!account.engine.strategies) return 'Its engine VM has not reported which strategies it runs';
+  if (account.engine.strategies.length < 2 && account.engine.strategies.includes(account.pending?.strategy ?? account.strategy ?? '')) {
+    return `Its engine VM runs only ${strategyLabel(account.engine.strategies[0])}`;
+  }
+  return null;
+}
+
+/** The strategies to offer: what the VM runs, plus the current one if the VM stopped listing it. */
+function strategyOptions(account: BrokerAccount): string[] {
+  const list = [...(account.engine?.strategies ?? [])];
+  if (account.strategy && !list.includes(account.strategy)) list.unshift(account.strategy);
+  return list;
+}
+
+/** Master only: the strategy each broker account runs on its engine VM. */
 export default function AdminFleetPage() {
   const toast = useToast();
   const [engines, setEngines] = useState<Engine[] | null>(null);
@@ -46,8 +64,8 @@ export default function AdminFleetPage() {
   const [probing, setProbing] = useState<Set<string>>(() => new Set());
   const [statusChange, setStatusChange] = useState<{ engine: Engine; status: EngineStatus } | null>(null);
   const [statusBusy, setStatusBusy] = useState(false);
-  /** Key of the account whose engine is being changed. */
-  const [assigning, setAssigning] = useState<string | null>(null);
+  /** The account and the strategy picked in its dropdown. */
+  const [changing, setChanging] = useState<{ accountKey: string; strategy: string } | null>(null);
   const [cancelling, setCancelling] = useState<string | null>(null);
   const [historyFor, setHistoryFor] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -74,7 +92,7 @@ export default function AdminFleetPage() {
     }
   }, []);
 
-  /** Both lists: occupancy and pending moves span them. Rejects when either fails. */
+  /** Both lists. Rejects when either fails. */
   const loadAll = useCallback(async () => {
     setRefreshing(true);
     const results = await Promise.allSettled([loadEngines(), loadAccounts()]);
@@ -99,6 +117,8 @@ export default function AdminFleetPage() {
       const p = res.data.engine.probe;
       if (p?.ok) toast.success(`${engine.name} answered`);
       else toast.error(`${engine.name} did not answer${p?.error ? `: ${p.error}` : ''}`);
+      // The account rows show the VM's health and strategies too.
+      loadAccounts().catch(() => {});
     } catch (err) {
       toast.error(fleetErrorMessage(err, `Could not probe ${engine.name}.`).message);
     }
@@ -113,18 +133,19 @@ export default function AdminFleetPage() {
       replaceEngine(res.data.engine);
       toast.success(`${statusChange.engine.name} is now ${ENGINE_STATUS_LABELS[statusChange.status].toLowerCase()}`);
       setStatusChange(null);
+      loadAccounts().catch(() => {});
     } catch (err) {
       toast.error(fleetErrorMessage(err, 'Could not change the engine status.').message);
     }
     setStatusBusy(false);
   };
 
-  const engineByKey = (key: string | null | undefined) => (key ? engines?.find(e => e.key === key) : undefined);
-  const accountFor = (key: string | null) => (key ? accounts?.find(a => a.account_key === key) ?? null : null);
+  const accountFor = (key: string | null | undefined) => (key ? accounts?.find(a => a.account_key === key) ?? null : null);
+  const engineFor = (key: string | null | undefined) => (key ? engines?.find(e => e.key === key) ?? null : null);
   const q = query.trim().toLowerCase();
-  const visibleAccounts = (accounts ?? []).filter(a => !q || [a.account_key, a.label, a.engine?.name, a.engine?.key, a.engine?.strategy]
+  const visibleAccounts = (accounts ?? []).filter(a => !q || [a.account_key, a.label, a.engine?.name, a.engine?.key, a.strategy, a.pending?.strategy]
     .some(v => v?.toLowerCase().includes(q)));
-  const assigningAccount = accountFor(assigning);
+  const changingAccount = accountFor(changing?.accountKey);
   const cancellingAccount = accountFor(cancelling);
   const historyAccount = accountFor(historyFor);
   const renamingAccount = accountFor(renaming);
@@ -133,67 +154,141 @@ export default function AdminFleetPage() {
     <div className="page-stack">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="min-w-0 flex-1 text-[12px] text-muted">
-          A change takes effect at the account’s next broker login; a running session never moves. Every change is kept in the account’s history and the audit log.
+          Each account stays on its own engine VM (its broker-registered static IP). Choose the strategy it runs there: a change takes effect at its next broker login, and a running session keeps its strategy. Every change is kept in the account’s history and the audit log.
         </p>
         <button type="button" onClick={refresh} disabled={refreshing} className={secondaryButtonClass}>
           {refreshing ? <Spinner className="h-3.5 w-3.5" /> : <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />} Refresh
         </button>
       </div>
 
-      {/* Engines -------------------------------------------------------------- */}
+      {/* Broker accounts ------------------------------------------------------ */}
       <SectionHeader
-        title="Engines"
-        subtitle="Engine VMs, the strategy each one reports, and the account on it"
+        title="Broker accounts"
+        subtitle="The strategy each account runs, today and from the next day"
       />
+      {!accounts && !accountsFailed && <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted"><Spinner /> Loading accounts…</div>}
+      {!accounts && accountsFailed && <LoadError title="Could not load broker accounts" onRetry={refresh} />}
+      {accounts && accountsFailed && <LoadError title="Accounts could not refresh. What is shown may be out of date." onRetry={refresh} />}
+      {accounts && accounts.length === 0 && <EmptyState title="No broker accounts yet" body="Accounts are set up by the gateway's import script (scripts/import-engine-routing.mjs)." />}
+      {accounts && accounts.length > 0 && <>
+        <input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search name, account, engine or strategy…"
+          aria-label="Search broker accounts" className={`${inputClass} w-full`} />
+        <DataTable caption="Broker accounts" rows={visibleAccounts} rowKey={a => a.account_key} minWidth={1040} emptyTitle="No accounts match this search"
+          isProblem={a => !!a.engine && a.engine.status === 'active' && !a.engine.healthy}
+          columns={[
+            { id: 'account', header: 'Account', cell: a => (
+              <div className="flex min-w-0 items-start gap-1.5">
+                <AccountName accountKey={a.account_key} label={a.label} strong />
+                <button type="button" onClick={() => setRenaming(a.account_key)} aria-label={`Rename ${accountText(a.account_key, a.label)}`}
+                  title={a.label ? 'Rename' : 'Add the account holder’s name'}
+                  className="shrink-0 rounded p-1 text-muted hover:bg-subtle hover:text-ink">
+                  <Pencil className="h-3 w-3" aria-hidden="true" />
+                </button>
+              </div>
+            ) },
+            { id: 'broker', header: 'Broker', cell: a => brokerLabel(a.broker) },
+            { id: 'engine', header: 'Engine VM', cell: a => {
+              if (!a.engine) return <span className="text-xs text-muted">Not set up</span>;
+              const engine = engineFor(a.engine.key);
+              return (
+                <div className="min-w-0">
+                  <p className="text-ink">{a.engine.name}</p>
+                  <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                    <span className="font-mono text-xs text-muted">{a.engine.key}</span>
+                    {engine && engineHealth(engine) !== 'ok' && <HealthBadge engine={engine} detail={false} />}
+                    {a.engine.status === 'disabled' && <EngineStatusBadge status="disabled" />}
+                  </div>
+                </div>
+              );
+            } },
+            { id: 'strategy', header: 'Strategy', cell: a => {
+              const lock = strategyLock(a);
+              const options = strategyOptions(a);
+              const value = a.strategy ?? '';
+              return (
+                <div className="min-w-0">
+                  <select aria-label={`Strategy of ${accountText(a.account_key, a.label)}`} value={value} disabled={!!lock}
+                    title={lock ?? 'Change the strategy this account runs'}
+                    onChange={(ev) => { if (ev.target.value && ev.target.value !== value) setChanging({ accountKey: a.account_key, strategy: ev.target.value }); }}
+                    className={`${inputClass} py-1.5 font-mono text-[12px] font-semibold disabled:cursor-not-allowed disabled:opacity-70`}>
+                    {!value && <option value="">—</option>}
+                    {options.map(s => <option key={s} value={s}>{strategyLabel(s)}</option>)}
+                  </select>
+                  {lock && <p className="mt-1 max-w-56 text-[11px] text-muted">{lock}</p>}
+                </div>
+              );
+            } },
+            { id: 'pending', header: 'Scheduled', cell: a => {
+              if (!a.pending) return <span className="text-xs text-muted">—</span>;
+              return (
+                <div className="min-w-0">
+                  <p className="flex items-center gap-1 font-mono text-[12px] font-semibold text-attention">
+                    <ArrowRight className="h-3 w-3 shrink-0" aria-hidden="true" />
+                    {strategyLabel(a.pending.strategy)}
+                  </p>
+                  <p className="mt-0.5 text-xs text-muted" title={a.pending.reason}>
+                    from {formatIstDay(a.pending.effective_from)}{a.pending.requested_by ? ` · by ${a.pending.requested_by}` : ''}
+                  </p>
+                  <button type="button" onClick={() => setCancelling(a.account_key)}
+                    className="mt-1 text-xs font-semibold text-loss hover:underline">Cancel</button>
+                </div>
+              );
+            } },
+            { id: 'session', header: 'Session', cell: a => a.active_session
+              ? (
+                <div>
+                  <StatusPill tone="ok">Open</StatusPill>
+                  <p className="mt-1 whitespace-nowrap text-xs text-muted">
+                    {sessionStatusLabel(a.active_session.status)}{a.active_session.strategy ? ` · ${strategyLabel(a.active_session.strategy)}` : ''} · {formatDateTime(a.active_session.created_at)}
+                  </p>
+                </div>
+              )
+              : <span className="text-xs text-muted">—</span> },
+            { id: 'actions', header: 'Actions', align: 'right', cell: a => (
+              <div className="flex items-center justify-end gap-2">
+                <button type="button" onClick={() => setHistoryFor(a.account_key)} aria-label={`History of ${accountText(a.account_key, a.label)}`} title="History" className={secondaryButtonClass}>
+                  <History className="h-3.5 w-3.5" aria-hidden="true" /> History
+                </button>
+              </div>
+            ) },
+          ]} />
+      </>}
+
+      {/* Engines -------------------------------------------------------------- */}
+      <div className="pt-2">
+        <SectionHeader
+          title="Engine VMs"
+          subtitle="Each VM, its account, and the strategies it reports it can run"
+        />
+      </div>
       {!engines && !enginesFailed && <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted"><Spinner /> Loading engines…</div>}
       {!engines && enginesFailed && <LoadError title="Could not load engines" onRetry={refresh} />}
       {engines && enginesFailed && <LoadError title="Engines could not refresh. What is shown may be out of date." onRetry={refresh} />}
-      {engines && engines.length === 0 && <EmptyState title="No engines yet" body="Engines are loaded by the gateway's import script (scripts/import-engine-routing.mjs)." />}
+      {engines && engines.length === 0 && <EmptyState title="No engines yet" body="Engine VMs are set up by the gateway's import script (scripts/import-engine-routing.mjs)." />}
       {engines && engines.length > 0 && (
-        <DataTable caption="Engines" rows={engines} rowKey={e => e.key} minWidth={1180}
-          isProblem={e => e.status === 'active' && (!e.healthy || (!!e.probe?.strategy && e.probe.strategy !== e.strategy))}
+        <DataTable caption="Engine VMs" rows={engines} rowKey={e => e.key} minWidth={1040}
+          isProblem={e => e.status === 'active' && !e.healthy}
           columns={[
-            { id: 'engine', header: 'Engine', cell: e => (
+            { id: 'engine', header: 'Engine VM', cell: e => (
               <div className="min-w-0">
                 <p className="flex items-center gap-1.5 font-semibold text-ink"><Server className="h-3.5 w-3.5 shrink-0 text-muted" aria-hidden="true" />{e.name}</p>
                 <p className="mt-1 font-mono text-xs text-muted" title={e.base_url}>{e.key}</p>
               </div>
             ) },
             { id: 'broker', header: 'Broker', cell: e => brokerLabel(e.broker) },
-            { id: 'strategy', header: 'Strategy', cell: e => (
-              <div className="min-w-0">
-                <p className="font-mono text-xs text-ink">{e.strategy}</p>
-                <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                  <VerificationBadge engine={e} />
-                  {e.probe?.strategy && e.probe.strategy !== e.strategy && <span className="font-mono text-xs text-loss">reports {e.probe.strategy}</span>}
-                </div>
-              </div>
-            ) },
+            { id: 'account', header: 'Account', cell: e => e.account
+              ? <AccountName accountKey={e.account.account_key} label={e.account.label} />
+              : <span className="text-xs text-muted">None</span> },
+            { id: 'strategies', header: 'Can run', cell: e => <StrategyChips strategies={e.strategies} /> },
             { id: 'health', header: 'Health', cell: e => <HealthBadge engine={e} /> },
-            { id: 'release', header: 'Release', cell: e => (
+            { id: 'release', header: 'Code', cell: e => (
               <div>
-                <span className="font-mono text-xs" title={e.probe?.release ?? undefined}>{shortSha(e.probe?.release)}</span>
+                <p className="whitespace-nowrap font-mono text-xs text-ink">{e.info?.engine ?? '—'}</p>
+                <p className="mt-1 font-mono text-xs text-muted" title={e.info?.release ?? undefined}>{shortSha(e.info?.release)}</p>
                 {e.probe?.active_sessions != null && <p className="mt-1 whitespace-nowrap text-xs text-muted">{e.probe.active_sessions} session{e.probe.active_sessions === 1 ? '' : 's'}</p>}
               </div>
             ) },
-            { id: 'account', header: 'Account', cell: e => (
-              <div className="min-w-0">
-                {e.occupant
-                  ? <AccountName accountKey={e.occupant.account_key} label={e.occupant.label} />
-                  : <span className="text-xs text-muted">Free</span>}
-                {e.incoming && (
-                  <p className="mt-1 flex items-center gap-1 text-xs text-attention" title={e.incoming.account_key}>
-                    <ArrowRight className="h-3 w-3 shrink-0" aria-hidden="true" />
-                    <span className={e.incoming.label || accountFor(e.incoming.account_key)?.label ? '' : 'font-mono'}>
-                      {e.incoming.label || accountFor(e.incoming.account_key)?.label || e.incoming.account_key}
-                    </span>
-                    <span className="whitespace-nowrap">from {formatIstDay(e.incoming.effective_from)}</span>
-                  </p>
-                )}
-              </div>
-            ) },
-            { id: 'status', header: 'Status', cell: e => <EngineStatusBadge status={e.status} /> },
-            { id: 'actions', header: 'Actions', align: 'right', cell: e => (
+            { id: 'actions', header: 'Status', align: 'right', cell: e => (
               <div className="flex items-center justify-end gap-2">
                 <button type="button" onClick={() => probe(e)} disabled={probing.has(e.key)} className={secondaryButtonClass}>
                   {probing.has(e.key) ? <Spinner className="h-3.5 w-3.5" /> : <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />} Probe now
@@ -208,72 +303,10 @@ export default function AdminFleetPage() {
           ]} />
       )}
 
-      {/* Broker accounts ------------------------------------------------------ */}
-      <div className="pt-2">
-        <SectionHeader
-          title="Broker accounts"
-          subtitle="Which engine each account logs in to, today and from the next day"
-        />
-      </div>
-      {!accounts && !accountsFailed && <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted"><Spinner /> Loading accounts…</div>}
-      {!accounts && accountsFailed && <LoadError title="Could not load broker accounts" onRetry={refresh} />}
-      {accounts && accountsFailed && <LoadError title="Accounts could not refresh. What is shown may be out of date." onRetry={refresh} />}
-      {accounts && accounts.length === 0 && <EmptyState title="No broker accounts yet" body="Accounts are loaded by the gateway's import script (scripts/import-engine-routing.mjs)." />}
-      {accounts && accounts.length > 0 && <>
-        <input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search name, account, engine or strategy…"
-          aria-label="Search broker accounts" className={`${inputClass} w-full`} />
-        <DataTable caption="Broker accounts" rows={visibleAccounts} rowKey={a => a.account_key} minWidth={1040} emptyTitle="No accounts match this search"
-          columns={[
-            { id: 'account', header: 'Account', cell: a => (
-              <div className="flex min-w-0 items-start gap-1.5">
-                <AccountName accountKey={a.account_key} label={a.label} strong />
-                <button type="button" onClick={() => setRenaming(a.account_key)} aria-label={`Rename ${accountText(a.account_key, a.label)}`}
-                  title={a.label ? 'Rename' : 'Add the account holder’s name'}
-                  className="shrink-0 rounded p-1 text-muted hover:bg-subtle hover:text-ink">
-                  <Pencil className="h-3 w-3" aria-hidden="true" />
-                </button>
-              </div>
-            ) },
-            { id: 'broker', header: 'Broker', cell: a => brokerLabel(a.broker) },
-            { id: 'engine', header: 'Engine today', cell: a => a.engine
-              ? <div><p className="text-ink">{a.engine.name}</p><p className="mt-1 font-mono text-xs text-muted">{a.engine.strategy}</p></div>
-              : <span className="text-xs text-muted">Unassigned</span> },
-            { id: 'pending', header: 'Scheduled', cell: a => {
-              if (!a.pending) return <span className="text-xs text-muted">—</span>;
-              const target = a.pending.engine_key ? engineByKey(a.pending.engine_key) : undefined;
-              return (
-                <div className="min-w-0">
-                  <p className="flex items-center gap-1 text-attention">
-                    <ArrowRight className="h-3 w-3 shrink-0" aria-hidden="true" />
-                    {a.pending.engine_key ? (target?.name ?? a.pending.engine_key) : 'Unassign'}
-                  </p>
-                  {target && <p className="mt-0.5 font-mono text-xs text-muted">{target.strategy}</p>}
-                  <p className="mt-0.5 text-xs text-muted" title={a.pending.reason}>
-                    from {formatIstDay(a.pending.effective_from)}{a.pending.requested_by ? ` · by ${a.pending.requested_by}` : ''}
-                  </p>
-                  <button type="button" onClick={() => setCancelling(a.account_key)}
-                    className="mt-1 text-xs font-semibold text-loss hover:underline">Cancel</button>
-                </div>
-              );
-            } },
-            { id: 'session', header: 'Session', cell: a => a.active_session
-              ? <div><StatusPill tone="ok">Open</StatusPill><p className="mt-1 whitespace-nowrap text-xs text-muted">{sessionStatusLabel(a.active_session.status)} · {formatDateTime(a.active_session.created_at)}</p></div>
-              : <span className="text-xs text-muted">—</span> },
-            { id: 'actions', header: 'Actions', align: 'right', cell: a => (
-              <div className="flex items-center justify-end gap-2">
-                <button type="button" onClick={() => setAssigning(a.account_key)} disabled={!engines} className={secondaryButtonClass}>Change engine</button>
-                <button type="button" onClick={() => setHistoryFor(a.account_key)} aria-label={`History of ${accountText(a.account_key, a.label)}`} title="History" className={secondaryButtonClass}>
-                  <History className="h-3.5 w-3.5" aria-hidden="true" /> History
-                </button>
-              </div>
-            ) },
-          ]} />
-      </>}
-
       <ConfirmDialog
         open={!!statusChange}
         title={statusChange ? `Set ${statusChange.engine.name} to ${ENGINE_STATUS_LABELS[statusChange.status].toLowerCase()}?` : ''}
-        description={statusChange ? <>{STATUS_HELP[statusChange.status]}{statusChange.engine.occupant && statusChange.status !== 'active' ? <> It currently runs {accountText(statusChange.engine.occupant.account_key, statusChange.engine.occupant.label)}.</> : null}</> : null}
+        description={statusChange ? <>{STATUS_HELP[statusChange.status]}{statusChange.engine.account ? <> Its account is {accountText(statusChange.engine.account.account_key, statusChange.engine.account.label)}.</> : null}</> : null}
         confirmLabel={statusChange ? `Set ${ENGINE_STATUS_LABELS[statusChange.status].toLowerCase()}` : 'Confirm'}
         tone={statusChange?.status === 'active' ? 'warning' : 'danger'}
         busy={statusBusy}
@@ -281,15 +314,15 @@ export default function AdminFleetPage() {
         onCancel={() => { if (!statusBusy) setStatusChange(null); }}
       />
 
-      {assigningAccount && engines && accounts && (
-        <AssignmentDialog account={assigningAccount} accounts={accounts} engines={engines}
-          onCancel={() => setAssigning(null)}
+      {changingAccount && changing && (
+        <StrategyDialog account={changingAccount} strategy={changing.strategy}
+          onCancel={() => setChanging(null)}
           onReload={loadAll}
-          onDone={(message) => { setAssigning(null); toast.success(message); refresh(); }} />
+          onDone={(message) => { setChanging(null); toast.success(message); refresh(); }} />
       )}
 
-      {cancellingAccount && engines && (
-        <CancelPendingDialog account={cancellingAccount} engines={engines}
+      {cancellingAccount && (
+        <CancelPendingDialog account={cancellingAccount}
           onCancel={() => setCancelling(null)}
           onReload={loadAll}
           onDone={() => { setCancelling(null); toast.success('Scheduled change cancelled'); refresh(); }} />
@@ -308,7 +341,7 @@ export default function AdminFleetPage() {
       )}
 
       {historyAccount && (
-        <AccountHistoryDrawer account={historyAccount} engines={engines ?? []} onClose={() => setHistoryFor(null)} />
+        <AccountHistoryDrawer account={historyAccount} onClose={() => setHistoryFor(null)} />
       )}
     </div>
   );

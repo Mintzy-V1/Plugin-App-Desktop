@@ -6,9 +6,13 @@ import { formatDateTime } from './adminFormat';
 
 export const ENGINE_STATUS_LABELS: Record<EngineStatus, string> = {
   active: 'Active',
-  draining: 'Draining',
   disabled: 'Disabled',
 };
+
+/** "exp104" -> "EXP104": how strategies are named in the team. */
+export function strategyLabel(id: string | null | undefined): string {
+  return id ? id.toUpperCase() : '—';
+}
 
 /** IST calendar day of tomorrow, YYYY-MM-DD (IST has no DST, so +24h is safe). */
 export function istTomorrowKey(now = Date.now()): string {
@@ -30,25 +34,9 @@ export function shortSha(release: string | null | undefined): string {
   return /^[0-9a-f]{8,}$/i.test(release) ? release.slice(0, 7) : release;
 }
 
-/** verified: reports the expected strategy; mismatch: reports another one (blocks assignment); unverified: reports none. */
-export type EngineVerification = 'verified' | 'mismatch' | 'unverified';
-
-export function engineVerification(engine: Engine): EngineVerification {
-  if (engine.verified) return 'verified';
-  if (engine.probe?.strategy && engine.probe.strategy !== engine.strategy) return 'mismatch';
-  return 'unverified';
-}
-
-export function VerificationBadge({ engine }: { engine: Engine }) {
-  const v = engineVerification(engine);
-  if (v === 'verified') return <StatusPill tone="ok">Verified</StatusPill>;
-  if (v === 'mismatch') return <StatusPill tone="problem">Mismatch</StatusPill>;
-  return <StatusPill tone="neutral">Unverified</StatusPill>;
-}
-
 export type EngineHealth = 'ok' | 'failed' | 'stale' | 'never';
 
-export function engineHealth(engine: Engine): EngineHealth {
+export function engineHealth(engine: Pick<Engine, 'probe' | 'healthy'>): EngineHealth {
   if (!engine.probe) return 'never';
   if (!engine.probe.ok) return 'failed';
   return engine.healthy ? 'ok' : 'stale';
@@ -58,7 +46,7 @@ export function HealthBadge({ engine, detail = true }: { engine: Engine; detail?
   const health = engineHealth(engine);
   const pill = {
     ok: <StatusPill tone="ok">OK</StatusPill>,
-    failed: <StatusPill tone="problem">Failed</StatusPill>,
+    failed: <StatusPill tone="problem">Down</StatusPill>,
     stale: <StatusPill tone="attention">Stale</StatusPill>,
     never: <StatusPill tone="neutral">Not probed</StatusPill>,
   }[health];
@@ -71,6 +59,19 @@ export function HealthBadge({ engine, detail = true }: { engine: Engine; detail?
         <p className="mt-1 max-w-56 break-words text-xs text-loss" title={engine.probe.error}>{engine.probe.error}</p>
       )}
     </div>
+  );
+}
+
+/** The strategies an engine can run, as chips; a note when it never reported. */
+export function StrategyChips({ strategies }: { strategies: string[] | null }) {
+  if (!strategies) return <span className="text-xs text-muted">Not reported</span>;
+  if (!strategies.length) return <span className="text-xs text-loss">None</span>;
+  return (
+    <span className="flex flex-wrap gap-1">
+      {strategies.map(s => (
+        <span key={s} className="rounded-md bg-subtle px-1.5 py-0.5 font-mono text-[11px] font-semibold text-secondary">{strategyLabel(s)}</span>
+      ))}
+    </span>
   );
 }
 
@@ -93,18 +94,17 @@ export function accountText(accountKey: string, label?: string | null): string {
 }
 
 export function EngineStatusBadge({ status }: { status: EngineStatus }) {
-  const tone = status === 'active' ? 'ok' : status === 'draining' ? 'attention' : 'neutral';
-  return <StatusPill tone={tone}>{ENGINE_STATUS_LABELS[status] ?? status}</StatusPill>;
+  return <StatusPill tone={status === 'active' ? 'ok' : 'neutral'}>{ENGINE_STATUS_LABELS[status] ?? status}</StatusPill>;
 }
 
-const ASSIGNMENT_ERRORS: Record<string, string> = {
+const FLEET_ERRORS: Record<string, string> = {
   validation: 'The gateway rejected the details. Check the fields and try again.',
-  engine_not_found: 'That engine no longer exists. Reload the list and pick another.',
-  engine_inactive: 'That engine is draining or disabled, so it cannot take an account. Pick an active engine.',
-  engine_unhealthy: 'That engine’s last health check failed or is older than 5 minutes. Probe it, then try again.',
-  broker_mismatch: 'That engine serves another broker. Pick an engine for this account’s broker.',
-  strategy_mismatch: 'That engine reports a different strategy from the one it is registered for, so it cannot be assigned until that is fixed.',
-  engine_occupied: 'Another account is on that engine today, or will be once pending changes apply. One account per engine: to swap two accounts, schedule both moves for the next day.',
+  account_not_found: 'That account no longer exists. Reload the list.',
+  no_engine: 'This account is not set up on an engine VM yet, so it has no strategy to change.',
+  engine_not_found: 'This account’s engine VM no longer exists. Reload the list.',
+  engine_inactive: 'This account’s engine VM is disabled. Set it to active first.',
+  strategy_unverified: 'This account’s engine VM has not reported which strategies it runs yet. It needs a release with /api/engine/info; probe it, then try again.',
+  strategy_unsupported: 'This account’s engine VM does not run that strategy. Reload to see what it runs now.',
   session_active: 'This account has a session open today, so the change cannot take effect now. Choose "Next day".',
   version_conflict: 'Someone changed this account since you opened it. Reload to see the latest state, then try again.',
 };
@@ -113,14 +113,14 @@ const ASSIGNMENT_ERRORS: Record<string, string> = {
 export function fleetErrorMessage(err: unknown, fallback: string): { code: string | null; message: string } {
   const code = adminErrorCode(err);
   const status = (err as { response?: { status?: number } })?.response?.status;
-  if (status === 403) return { code, message: 'Only the master key can change engine routing.' };
-  if (code && ASSIGNMENT_ERRORS[code]) {
+  if (status === 403) return { code, message: 'Only the master key can change the fleet.' };
+  if (code && FLEET_ERRORS[code]) {
     // A validation error names the field; keep the gateway's own text for it.
     if (code === 'validation') {
       const raw = (err as { response?: { data?: { message?: unknown } } })?.response?.data?.message;
-      return { code, message: typeof raw === 'string' && raw.trim() ? raw.trim() : ASSIGNMENT_ERRORS.validation };
+      return { code, message: typeof raw === 'string' && raw.trim() ? raw.trim() : FLEET_ERRORS.validation };
     }
-    return { code, message: ASSIGNMENT_ERRORS[code] };
+    return { code, message: FLEET_ERRORS[code] };
   }
   return { code, message: pluginErrorMessage(err, fallback) };
 }
