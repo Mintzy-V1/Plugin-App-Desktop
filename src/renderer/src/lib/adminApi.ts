@@ -328,6 +328,133 @@ export type SignalLiveStatus =
     positions: SignalLivePosition[];
   };
 
+// --- Engine routing (gateway docs/engine-routing.md, "Admin API") --------------
+// Each broker account trades on its own engine VM (fixed: the VM holds the account's
+// broker-registered static IP). The master chooses which strategy (exp104, ...) the
+// account runs there, from the strategies that VM reports it can run.
+
+export type EngineStatus = 'active' | 'disabled';
+
+/** The gateway's latest health check of an engine. */
+export interface EngineProbe {
+  ok: boolean;
+  checked_at: string;
+  error: string | null;
+  /** false: an old release without /api/engine/info. */
+  info_supported: boolean;
+  active_sessions: number | null;
+}
+
+/** The engine's last successful GET /api/engine/info (kept while the VM is down). */
+export interface EngineInfo {
+  reported_at: string;
+  /** Engine code id, e.g. "kelly-opt". */
+  engine: string | null;
+  code: string | null;
+  /** Strategies it can run, e.g. ["exp104"]. */
+  strategies: string[];
+  release: string | null;
+  service: string | null;
+  max_sessions: number | null;
+  /** Account the VM's static IP slot is pinned to (masked). */
+  egress_account: string | null;
+}
+
+/** One engine VM. */
+export interface Engine {
+  key: string;
+  name: string;
+  base_url: string;
+  /** Gateway broker id (angle_one, bear_street, ...). */
+  broker: AdminBroker | string;
+  status: EngineStatus;
+  /** Null until the first probe. */
+  probe: EngineProbe | null;
+  /** Null until the engine first reports. */
+  info: EngineInfo | null;
+  /** probe.ok and checked within 5 minutes. */
+  healthy: boolean;
+  /** info.strategies, or null when it never reported. */
+  strategies: string[] | null;
+  /** The account set up on this VM, or null. */
+  account: { account_key: string; label: string | null; strategy: string | null } | null;
+  updated_at: string | null;
+}
+
+export interface BrokerAccountPending {
+  strategy: string;
+  /** IST calendar day, YYYY-MM-DD. */
+  effective_from: string;
+  reason: string;
+  requested_by: string | null;
+  requested_at: string;
+}
+
+/** One account at a broker, keyed `<broker prefix>:<client code>`. */
+export interface BrokerAccount {
+  account_key: string;
+  broker: AdminBroker | string;
+  /** Masked ("T5***") for non-master admins. */
+  client_code: string;
+  /** The account holder's name, as the master entered it; may be empty. */
+  label: string | null;
+  /** The account's VM, or null when it is not set up on one. */
+  engine: { key: string; name: string; status: EngineStatus | null; healthy: boolean; strategies: string[] | null } | null;
+  /** What it runs today. */
+  strategy: string | null;
+  pending: BrokerAccountPending | null;
+  active_session: { session_id: string; status: string; strategy: string | null; created_at: string } | null;
+  version: number;
+  updated_at: string | null;
+  updated_by: string | null;
+}
+
+export type BrokerAccountHistoryAction = 'create' | 'strategy' | 'schedule' | 'apply' | 'cancel' | 'label';
+
+export interface BrokerAccountHistoryRow {
+  at: string;
+  action: BrokerAccountHistoryAction | string;
+  engine_key: string | null;
+  from_strategy: string | null;
+  to_strategy: string | null;
+  effective_from: string | null;
+  reason: string | null;
+  actor: { role: AdminRole | string; adminName?: string | null } | null;
+}
+
+/** `details.code` of a refused engine or broker-account write. */
+export type FleetErrorCode =
+  | 'validation'
+  | 'account_not_found'
+  | 'no_engine'
+  | 'engine_not_found'
+  | 'engine_inactive'
+  | 'strategy_unverified'
+  | 'strategy_unsupported'
+  | 'session_active'
+  | 'market_hours'
+  | 'version_conflict';
+
+export type StrategyEffective = 'now' | 'next_day';
+
+/** Changes the strategy an account runs on its engine. */
+export interface SetStrategyBody {
+  strategy: string;
+  effective: StrategyEffective;
+  /** 3-500 characters. */
+  reason: string;
+  /** The version read. */
+  version: number;
+}
+
+export type UpdateEngineBody = Partial<Pick<Engine, 'name' | 'base_url' | 'status'>>;
+
+/** `details.code` from a gateway error body, if any. */
+export function adminErrorCode(err: unknown): string | null {
+  const code = (err as { response?: { data?: { details?: { code?: unknown } } } })?.response?.data?.details?.code;
+  return typeof code === 'string' ? code : null;
+}
+
 interface Paged {
   page: number;
   limit: number;
@@ -414,6 +541,37 @@ export const adminApi = {
   /** One day's pyramid book (YYYY-MM-DD). 404 when the service recorded nothing that day. */
   getSignalPyramidDay(date: string) {
     return adminHttp.get<{ success: boolean; day: SignalPyramidDay }>(`/signal/pyramid/${enc(date)}`);
+  },
+  // Engine routing. Reads: any admin; writes: master only.
+  listEngines() {
+    return adminHttp.get<{ success: boolean; engines: Engine[] }>('/engines');
+  },
+  updateEngine(key: string, body: UpdateEngineBody) {
+    return adminHttp.patch<{ success: boolean; engine: Engine }>(`/engines/${enc(key)}`, body);
+  },
+  /** Probes the engine now and returns it with the fresh result. */
+  probeEngine(key: string) {
+    return adminHttp.post<{ success: boolean; engine: Engine }>(`/engines/${enc(key)}/probe`, undefined, { timeout: 20000 });
+  },
+  listBrokerAccounts() {
+    return adminHttp.get<{ success: boolean; accounts: BrokerAccount[] }>('/broker-accounts');
+  },
+  /** Sets the strategy the account runs, now (its next login) or from the next IST day. */
+  setBrokerAccountStrategy(accountKey: string, body: SetStrategyBody) {
+    return adminHttp.put<{ success: boolean; account: BrokerAccount; applied: 'now' | 'scheduled'; effective_from: string }>(
+      `/broker-accounts/${enc(accountKey)}/strategy`, body,
+    );
+  },
+  /** Renames the account (its label); nothing else changes. */
+  renameBrokerAccount(accountKey: string, body: { label: string; version: number }) {
+    return adminHttp.patch<{ success: boolean; account: BrokerAccount }>(`/broker-accounts/${enc(accountKey)}`, body);
+  },
+  cancelPendingBrokerAccount(accountKey: string, body: { reason: string; version: number }) {
+    return adminHttp.delete<{ success: boolean; account: BrokerAccount }>(`/broker-accounts/${enc(accountKey)}/pending`, { data: body });
+  },
+  /** Newest first. */
+  getBrokerAccountHistory(accountKey: string) {
+    return adminHttp.get<{ success: boolean; history: BrokerAccountHistoryRow[] }>(`/broker-accounts/${enc(accountKey)}/history`);
   },
 };
 
