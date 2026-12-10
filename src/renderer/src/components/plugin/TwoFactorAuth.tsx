@@ -93,7 +93,7 @@ export default function TwoFactorAuth({ sessionId, onSuccess, onBack }: Props) {
             </div>
           )}
           <div>
-            <label htmlFor="totp-code" className="sr-only">6-digit authentication code</label>
+            <label htmlFor="totp-code" className="mb-2 block text-xs font-medium text-secondary">TOTP</label>
             <input id="totp-code" type="text" inputMode="numeric" maxLength={6} placeholder="000000" value={totp}
               autoComplete="one-time-code" autoFocus={!needsPin} disabled={loading}
               onChange={e => { setTotp(e.target.value.replace(/\D/g, '').slice(0, 6)); setError(null); }}
