@@ -18,6 +18,8 @@ import { clampLeverage } from './LeverageMultiplierControl';
 import { useToast } from '../ui/Toast';
 import ConfirmDialog from '../ui/ConfirmDialog';
 import { pluginErrorMessage } from '../../lib/pluginErrors';
+import { readRememberedBrokerCash } from '../../lib/brokerCash';
+import NoAlphaBalanceNotice from './NoAlphaBalanceNotice';
 
 interface Props {
   sessionId: string | null;
@@ -243,6 +245,8 @@ export default function SavedStrategiesView({ sessionId, onUseConfig, onBack, qu
           <Plus className="h-3.5 w-3.5" aria-hidden="true" /> New strategy
         </button>
       </div>
+
+      <NoAlphaBalanceNotice cash={readRememberedBrokerCash()} className="mb-4" />
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
         <div className="space-y-3">

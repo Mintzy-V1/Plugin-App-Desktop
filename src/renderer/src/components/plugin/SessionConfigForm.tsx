@@ -15,6 +15,8 @@ import { clampLeverage } from './LeverageMultiplierControl';
 import ConfirmDialog from '../ui/ConfirmDialog';
 import { pluginErrorMessage } from '../../lib/pluginErrors';
 import { isBeforeSimulationStart } from '../../lib/istClock';
+import { readRememberedBrokerCash } from '../../lib/brokerCash';
+import NoAlphaBalanceNotice from './NoAlphaBalanceNotice';
 
 interface Props {
   sessionId: string;
@@ -209,6 +211,7 @@ export default function SessionConfigForm({ sessionId, freeCash, onSuccess, onAb
                 Pick a saved strategy to fill the form, then start — or edit the fields below first.
               </p>
             )}
+            <NoAlphaBalanceNotice cash={freeCash ?? readRememberedBrokerCash()} />
           </div>
 
           <TradingConfigurationFields
