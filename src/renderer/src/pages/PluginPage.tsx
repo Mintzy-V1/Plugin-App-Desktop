@@ -16,7 +16,7 @@ import type { TradingSession } from '../lib/pluginApi';
 import { isConfigurableSessionStatus, isTerminalSessionStatus } from '../lib/sessionStatus';
 import { pluginErrorMessage } from '../lib/pluginErrors';
 import { buildStartPayloadFromConfiguration } from '../lib/pluginTradingConfig';
-import { pickCash, rememberBrokerCash } from '../lib/brokerCash';
+import { clearRememberedBrokerCash, pickCash, rememberBrokerCash } from '../lib/brokerCash';
 
 type PluginView = 'empty' | 'broker' | '2fa' | 'config' | 'dashboard' | 'saved';
 
@@ -69,13 +69,25 @@ export default function PluginPage({ initialSession = null }: { initialSession?:
     if (view === 'dashboard') setSessionsOpen(false);
   }, [view]);
 
+  const selectedIdRef = useRef<string | null>(null);
+
   const handleBrokerSuccess = (sid: string, reqTotp: boolean) => {
     setSessionId(sid);
     setFreeCash(null);
+    // The remembered balance predates this login; don't warn from it.
+    clearRememberedBrokerCash();
+    selectedIdRef.current = sid;
     setView(reqTotp ? '2fa' : 'config');
+    // Without a TOTP step there is no login response with the balance, so read it from the session.
+    if (!reqTotp) {
+      pluginApi.getSessionStatus(sid).then(res => {
+        const cash = pickCash(res.data);
+        if (selectedIdRef.current !== sid || cash == null) return;
+        setFreeCash(cash);
+        rememberBrokerCash(cash);
+      }).catch(() => {});
+    }
   };
-
-  const selectedIdRef = useRef<string | null>(null);
 
   const handleSelectSession = (s: TradingSession) => {
     if (!s.python_session_id) {
