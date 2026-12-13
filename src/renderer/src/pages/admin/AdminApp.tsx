@@ -9,6 +9,7 @@ import AdminKeysPage from './AdminKeysPage';
 import AdminSignalPyramidPage from './AdminSignalPyramidPage';
 import AdminDayReportPage from './AdminDayReportPage';
 import AdminAuditPage from './AdminAuditPage';
+import AdminFleetPage from './AdminFleetPage';
 import SettingsPage from '../SettingsPage';
 import { ErrorBoundary } from '../../components/ui/ErrorBoundary';
 import { LoadError } from '../../components/admin/adminFormat';
@@ -18,10 +19,14 @@ const VIEW_META: Record<AdminNavItem, { title: string; subtitle: string }> = {
   accounts: { title: 'Accounts', subtitle: 'All Mintzy accounts and their sessions' },
   report: { title: 'Day report', subtitle: 'After the close: fills, slippage, unfilled orders, exits, alerts and manual actions per session' },
   pyramid: { title: 'Signal pyramid', subtitle: 'Which symbols the signal service pyramided each day, and with how much capital' },
+  fleet: { title: 'Fleet', subtitle: 'Which strategy each broker account runs on its engine VM' },
   keys: { title: 'Admin keys', subtitle: 'Create and revoke per-admin keys' },
   audit: { title: 'Audit log', subtitle: 'Who viewed what, and when' },
   settings: { title: 'Settings', subtitle: 'Appearance and desktop preferences' },
 };
+
+/** Views the sidebar shows to the master key only; anyone else lands on Live sessions. */
+const MASTER_ONLY_VIEWS: AdminNavItem[] = ['fleet', 'keys', 'audit'];
 
 const SIDEBAR_KEY = 'mintzy.admin.sidebar.collapsed';
 
@@ -44,7 +49,7 @@ export default function AdminApp() {
 
   if (!admin) return null;
   const isMaster = admin.role === 'master';
-  const activeView = !isMaster && (view === 'keys' || view === 'audit') ? 'live' : view;
+  const activeView = !isMaster && MASTER_ONLY_VIEWS.includes(view) ? 'live' : view;
   const meta = VIEW_META[activeView];
 
   const navigate = (item: AdminNavItem) => {
@@ -77,6 +82,8 @@ export default function AdminApp() {
     content = <AdminDayReportPage onOpenSession={setSessionId} />;
   } else if (activeView === 'pyramid') {
     content = <AdminSignalPyramidPage />;
+  } else if (activeView === 'fleet') {
+    content = <AdminFleetPage />;
   } else if (activeView === 'keys') {
     content = <AdminKeysPage />;
   } else if (activeView === 'settings') {
