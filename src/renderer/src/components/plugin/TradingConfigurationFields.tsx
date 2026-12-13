@@ -178,7 +178,7 @@ export default function TradingConfigurationFields({ config, onChange, alphas, l
             </div>
           ))}
           <p className="text-[11px] text-muted">
-            Rank, role, and base multiplier stay on this screen. Start trading sends only ticker, capital, and stop loss.
+            Rank and base multiplier stay on this screen. Start trading sends ticker, capital, stop loss, and role.
           </p>
         </div>
       )}

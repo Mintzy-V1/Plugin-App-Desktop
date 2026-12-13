@@ -72,23 +72,34 @@ export type StartSymbolPayload = {
   symbol: string;
   capital: number;
   stop_loss: number;
+  /** Alpha role (core / opp), set on rows that are alphas; the engine sizes exp123 by it. */
+  role?: string;
+};
+
+const roleOf = (role: string | undefined) => {
+  const r = role?.trim().toLowerCase();
+  return r ? { role: r } : {};
 };
 
 /**
- * Start / save body: original shape only.
+ * Start / save body.
  * When alphas are provided (start trading), auto symbols are appended as
- * symbol / capital / stop_loss — rank, role, base_multiplier stay UI-only.
+ * symbol / capital / stop_loss. Any row whose symbol is an alpha also carries
+ * that alpha's role, including saved rows that repeat an alpha.
+ * Rank and base_multiplier stay UI-only.
  */
 export const buildPayload = (
   draft: TradingConfigurationDraft,
   alphas?: AlphasInfo | null,
 ) => {
+  const alphaRole = new Map((alphas?.symbols ?? []).map(s => [s.symbol, s.role]));
   const manual: StartSymbolPayload[] = draft.stocks
     .filter(s => s.symbol && s.capital !== '')
     .map(s => ({
       symbol: s.symbol,
       capital: Number(s.capital),
       stop_loss: s.stop_loss / 100,
+      ...roleOf(alphaRole.get(s.symbol)),
     }));
 
   const used = new Set(manual.map(s => s.symbol));
@@ -99,6 +110,7 @@ export const buildPayload = (
       capital: Number(s.capital),
       // Auto rows are stored as percent in the UI model.
       stop_loss: s.stop_loss / 100,
+      ...roleOf(s.role),
     }));
 
   return {
