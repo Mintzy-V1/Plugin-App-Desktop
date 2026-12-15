@@ -17,6 +17,7 @@ import { pluginErrorMessage } from '../../lib/pluginErrors';
 import { isBeforeSimulationStart } from '../../lib/istClock';
 import { readRememberedBrokerCash } from '../../lib/brokerCash';
 import NoAlphaBalanceNotice from './NoAlphaBalanceNotice';
+import { isStartBlockedForNoCash, NO_CASH_START_MESSAGE } from '../../lib/noCashGuard';
 
 interface Props {
   sessionId: string;
@@ -128,6 +129,10 @@ export default function SessionConfigForm({ sessionId, freeCash, onSuccess, onAb
       ...payload,
     };
     try {
+      if (await isStartBlockedForNoCash(sessionId, freeCash ?? null)) {
+        setError(NO_CASH_START_MESSAGE);
+        return;
+      }
       const res = await pluginApi.startTrading(startPayload);
       const scheduled = !!(res.data as { scheduled?: boolean } | undefined)?.scheduled;
       onSuccess({ scheduled });

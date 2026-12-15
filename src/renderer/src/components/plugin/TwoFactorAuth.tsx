@@ -13,6 +13,8 @@ interface Props {
 
 function extractFreeCash(data: Record<string, any> | undefined | null): number | null {
   if (!data) return null;
+  // The engine counts a balance the broker did not send as 0 in its details, and flags it.
+  if (data.account_info?.balance_details?.free_cash_known === false) return null;
   const candidates = [
     data.free_cash,
     data.account_info?.free_cash,

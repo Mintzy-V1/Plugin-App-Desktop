@@ -17,6 +17,7 @@ import { isConfigurableSessionStatus, isTerminalSessionStatus } from '../lib/ses
 import { pluginErrorMessage } from '../lib/pluginErrors';
 import { buildStartPayloadFromConfiguration } from '../lib/pluginTradingConfig';
 import { clearRememberedBrokerCash, pickCash, rememberBrokerCash } from '../lib/brokerCash';
+import { isStartBlockedForNoCash, NO_CASH_START_MESSAGE } from '../lib/noCashGuard';
 
 type PluginView = 'empty' | 'broker' | '2fa' | 'config' | 'dashboard' | 'saved';
 
@@ -156,8 +157,13 @@ export default function PluginPage({ initialSession = null }: { initialSession?:
       saved_configuration_id: configId,
       ...payload,
     };
-    pluginApi.startTrading(startPayload)
-      .then((res) => {
+    isStartBlockedForNoCash(sessionId, freeCash)
+      .then(async (blocked) => {
+        if (blocked) {
+          toast.error(NO_CASH_START_MESSAGE);
+          return;
+        }
+        const res = await pluginApi.startTrading(startPayload);
         const scheduled = !!(res.data as { scheduled?: boolean } | undefined)?.scheduled;
         toast.success(scheduled ? 'Trading will auto-start at 10:30 AM' : 'Trading started from saved strategy');
         setSessionStatus(scheduled ? 'authenticated' : 'trading_active');
