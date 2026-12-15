@@ -6,10 +6,12 @@ import MorningLoginBanner from '../components/plugin/MorningLoginBanner';
 import { useAuth } from '../context/AuthContext';
 import TwoFactorAuth from '../components/plugin/TwoFactorAuth';
 import SessionConfigForm from '../components/plugin/SessionConfigForm';
+import NoBalanceScreen from '../components/plugin/NoBalanceScreen';
 import LiveSessionDashboard from '../components/plugin/LiveSessionDashboard';
 import PluginSidebar from '../components/plugin/PluginSidebar';
 import SavedStrategiesView from '../components/plugin/SavedStrategiesView';
 import ConfirmDialog from '../components/ui/ConfirmDialog';
+import { Spinner } from '../components/ui/Feedback';
 import { useToast } from '../components/ui/Toast';
 import { pluginApi } from '../lib/pluginApi';
 import type { TradingSession } from '../lib/pluginApi';
@@ -17,6 +19,7 @@ import { isConfigurableSessionStatus, isTerminalSessionStatus } from '../lib/ses
 import { pluginErrorMessage } from '../lib/pluginErrors';
 import { buildStartPayloadFromConfiguration } from '../lib/pluginTradingConfig';
 import { clearRememberedBrokerCash, pickCash, rememberBrokerCash } from '../lib/brokerCash';
+import { isStartBlockedForNoCash, NO_CASH_START_MESSAGE, readLoginCash, rememberLoginCash } from '../lib/noCashGuard';
 
 type PluginView = 'empty' | 'broker' | '2fa' | 'config' | 'dashboard' | 'saved';
 
@@ -40,6 +43,8 @@ export default function PluginPage({ initialSession = null }: { initialSession?:
   const [sessionId, setSessionId] = useState<string | null>(initialSession?.python_session_id ?? null);
   const [sessionStatus, setSessionStatus] = useState<string | undefined>(initialSession?.status);
   const [freeCash, setFreeCash] = useState<number | null>(null);
+  // The free cash from a session's own TOTP login response: what the no-cash check goes by.
+  const [loginCash, setLoginCash] = useState<{ sessionId: string; cash: number } | null>(null);
   const [sessions, setSessions] = useState<TradingSession[]>([]);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<TradingSession | null>(null);
@@ -143,6 +148,39 @@ export default function PluginPage({ initialSession = null }: { initialSession?:
     setPendingDelete(null);
   };
 
+  // A session with no broker cash gets its own page instead of Configure Session.
+  const [cashCheck, setCashCheck] = useState<{ sessionId: string; blocked: boolean } | null>(null);
+  const configuring = view === 'config' && !!sessionId;
+  // Kept across a page change or restart: a reopened session goes by its own login too.
+  const thisLoginCash = (loginCash && loginCash.sessionId === sessionId ? loginCash.cash : null)
+    ?? (sessionId ? readLoginCash(sessionId) : null);
+  // The session on screen now, for checks that finish after the user may have moved on.
+  const currentSessionRef = useRef(sessionId);
+  currentSessionRef.current = sessionId;
+
+  useEffect(() => {
+    if (!configuring || !sessionId) {
+      setCashCheck(null);
+      return;
+    }
+    let cancelled = false;
+    const done = (blocked: boolean) => { if (!cancelled) setCashCheck({ sessionId, blocked }); };
+    isStartBlockedForNoCash(sessionId, thisLoginCash).then(done, () => done(false));
+    return () => { cancelled = true; };
+  }, [configuring, sessionId, thisLoginCash]);
+
+  const checkingCash = configuring && cashCheck?.sessionId !== sessionId;
+  const noBalance = configuring && !checkingCash && !!cashCheck?.blocked;
+
+  const handleAbandoned = () => {
+    toast.success('Session abandoned');
+    setSessionId(null);
+    setSessionStatus(undefined);
+    setFreeCash(null);
+    setView('empty');
+    fetchSessions();
+  };
+
   const handleUseSavedConfig = (configId: string, configuration: Record<string, unknown>) => {
     if (!sessionId || quickStarting) return;
     const payload = buildStartPayloadFromConfiguration(configuration);
@@ -156,12 +194,21 @@ export default function PluginPage({ initialSession = null }: { initialSession?:
       saved_configuration_id: configId,
       ...payload,
     };
-    pluginApi.startTrading(startPayload)
-      .then((res) => {
+    isStartBlockedForNoCash(sessionId, thisLoginCash)
+      .then(async (blocked) => {
+        // The user opened another session while the cash was being checked: start nothing.
+        if (currentSessionRef.current !== startPayload.session_id) return;
+        if (blocked) {
+          toast.error(NO_CASH_START_MESSAGE);
+          return;
+        }
+        const res = await pluginApi.startTrading(startPayload);
         const scheduled = !!(res.data as { scheduled?: boolean } | undefined)?.scheduled;
         toast.success(scheduled ? 'Trading will auto-start at 10:30 AM' : 'Trading started from saved strategy');
-        setSessionStatus(scheduled ? 'authenticated' : 'trading_active');
-        setView('dashboard');
+        if (currentSessionRef.current === startPayload.session_id) {
+          setSessionStatus(scheduled ? 'authenticated' : 'trading_active');
+          setView('dashboard');
+        }
         fetchSessions();
       })
       .catch((err: any) => {
@@ -201,7 +248,7 @@ export default function PluginPage({ initialSession = null }: { initialSession?:
             />
           )}
           {(['empty','broker','2fa','config'] as PluginView[]).includes(view) && <MorningLoginBanner broker={broker} />}
-          {(['broker','2fa','config'] as PluginView[]).includes(view) && <ol aria-label="Session setup progress" className="mx-auto mb-7 flex w-full max-w-xl items-center justify-center gap-3 text-xs text-muted">
+          {(['broker','2fa','config'] as PluginView[]).includes(view) && !noBalance && <ol aria-label="Session setup progress" className="mx-auto mb-7 flex w-full max-w-xl items-center justify-center gap-3 text-xs text-muted">
             {(skipTotp ? [{id:'broker',label:'Connect broker'},{id:'config',label:'Configure'}] : [{id:'broker',label:'Connect broker'},{id:'2fa',label:'Verify'},{id:'config',label:'Configure'}]).map((step, index) => <li key={step.id} aria-current={step.id === view ? 'step' : undefined} className={`flex items-center gap-2 ${step.id === view ? 'font-semibold text-ink' : ''}`}><span className={`flex h-6 w-6 items-center justify-center rounded-full border ${step.id === view ? 'border-brand bg-gain-soft text-gain' : 'border-line bg-surface'}`}>{index+1}</span>{step.label}</li>)}
           </ol>}
           {view === 'broker' && (
@@ -216,6 +263,8 @@ export default function PluginPage({ initialSession = null }: { initialSession?:
                 onSuccess={(info) => {
                   if (info?.freeCash != null) {
                     setFreeCash(info.freeCash);
+                    setLoginCash({ sessionId, cash: info.freeCash });
+                    rememberLoginCash(sessionId, info.freeCash);
                     rememberBrokerCash(info.freeCash);
                   }
                   setSessionStatus('authenticated');
@@ -225,24 +274,24 @@ export default function PluginPage({ initialSession = null }: { initialSession?:
               />
             </div>
           )}
-          {view === 'config' && sessionId && (
+          {checkingCash && <Spinner label="Checking your broker balance…" />}
+          {noBalance && sessionId && (
+            <div className="flex min-h-[480px] items-center justify-center py-2">
+              <NoBalanceScreen sessionId={sessionId} onAbandon={handleAbandoned} />
+            </div>
+          )}
+          {configuring && !checkingCash && !noBalance && sessionId && (
             <div className="flex min-h-[480px] items-center justify-center py-2">
               <SessionConfigForm
                 sessionId={sessionId}
                 freeCash={freeCash}
+                loginCash={thisLoginCash}
                 onSuccess={(result) => {
                   setSessionStatus(result?.scheduled ? 'authenticated' : 'trading_active');
                   setView('dashboard');
                   fetchSessions();
                 }}
-                onAbandon={() => {
-                  toast.success('Session abandoned');
-                  setSessionId(null);
-                  setSessionStatus(undefined);
-                  setFreeCash(null);
-                  setView('empty');
-                  fetchSessions();
-                }}
+                onAbandon={handleAbandoned}
                 onBack={() => setView(skipTotp ? 'broker' : '2fa')}
               />
             </div>
