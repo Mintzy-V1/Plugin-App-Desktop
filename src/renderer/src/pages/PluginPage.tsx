@@ -6,10 +6,12 @@ import MorningLoginBanner from '../components/plugin/MorningLoginBanner';
 import { useAuth } from '../context/AuthContext';
 import TwoFactorAuth from '../components/plugin/TwoFactorAuth';
 import SessionConfigForm from '../components/plugin/SessionConfigForm';
+import NoBalanceScreen from '../components/plugin/NoBalanceScreen';
 import LiveSessionDashboard from '../components/plugin/LiveSessionDashboard';
 import PluginSidebar from '../components/plugin/PluginSidebar';
 import SavedStrategiesView from '../components/plugin/SavedStrategiesView';
 import ConfirmDialog from '../components/ui/ConfirmDialog';
+import { Spinner } from '../components/ui/Feedback';
 import { useToast } from '../components/ui/Toast';
 import { pluginApi } from '../lib/pluginApi';
 import type { TradingSession } from '../lib/pluginApi';
@@ -144,6 +146,33 @@ export default function PluginPage({ initialSession = null }: { initialSession?:
     setPendingDelete(null);
   };
 
+  // A session with no broker cash gets its own page instead of Configure Session.
+  const [cashCheck, setCashCheck] = useState<{ sessionId: string; blocked: boolean } | null>(null);
+  const configuring = view === 'config' && !!sessionId;
+
+  useEffect(() => {
+    if (!configuring || !sessionId) {
+      setCashCheck(null);
+      return;
+    }
+    let cancelled = false;
+    const done = (blocked: boolean) => { if (!cancelled) setCashCheck({ sessionId, blocked }); };
+    isStartBlockedForNoCash(sessionId, freeCash).then(done, () => done(false));
+    return () => { cancelled = true; };
+  }, [configuring, sessionId, freeCash]);
+
+  const checkingCash = configuring && cashCheck?.sessionId !== sessionId;
+  const noBalance = configuring && !checkingCash && !!cashCheck?.blocked;
+
+  const handleAbandoned = () => {
+    toast.success('Session abandoned');
+    setSessionId(null);
+    setSessionStatus(undefined);
+    setFreeCash(null);
+    setView('empty');
+    fetchSessions();
+  };
+
   const handleUseSavedConfig = (configId: string, configuration: Record<string, unknown>) => {
     if (!sessionId || quickStarting) return;
     const payload = buildStartPayloadFromConfiguration(configuration);
@@ -207,7 +236,7 @@ export default function PluginPage({ initialSession = null }: { initialSession?:
             />
           )}
           {(['empty','broker','2fa','config'] as PluginView[]).includes(view) && <MorningLoginBanner broker={broker} />}
-          {(['broker','2fa','config'] as PluginView[]).includes(view) && <ol aria-label="Session setup progress" className="mx-auto mb-7 flex w-full max-w-xl items-center justify-center gap-3 text-xs text-muted">
+          {(['broker','2fa','config'] as PluginView[]).includes(view) && !noBalance && <ol aria-label="Session setup progress" className="mx-auto mb-7 flex w-full max-w-xl items-center justify-center gap-3 text-xs text-muted">
             {(skipTotp ? [{id:'broker',label:'Connect broker'},{id:'config',label:'Configure'}] : [{id:'broker',label:'Connect broker'},{id:'2fa',label:'Verify'},{id:'config',label:'Configure'}]).map((step, index) => <li key={step.id} aria-current={step.id === view ? 'step' : undefined} className={`flex items-center gap-2 ${step.id === view ? 'font-semibold text-ink' : ''}`}><span className={`flex h-6 w-6 items-center justify-center rounded-full border ${step.id === view ? 'border-brand bg-gain-soft text-gain' : 'border-line bg-surface'}`}>{index+1}</span>{step.label}</li>)}
           </ol>}
           {view === 'broker' && (
@@ -231,7 +260,13 @@ export default function PluginPage({ initialSession = null }: { initialSession?:
               />
             </div>
           )}
-          {view === 'config' && sessionId && (
+          {checkingCash && <Spinner label="Checking your broker balance…" />}
+          {noBalance && sessionId && (
+            <div className="flex min-h-[480px] items-center justify-center py-2">
+              <NoBalanceScreen sessionId={sessionId} onAbandon={handleAbandoned} />
+            </div>
+          )}
+          {configuring && !checkingCash && !noBalance && sessionId && (
             <div className="flex min-h-[480px] items-center justify-center py-2">
               <SessionConfigForm
                 sessionId={sessionId}
@@ -241,14 +276,7 @@ export default function PluginPage({ initialSession = null }: { initialSession?:
                   setView('dashboard');
                   fetchSessions();
                 }}
-                onAbandon={() => {
-                  toast.success('Session abandoned');
-                  setSessionId(null);
-                  setSessionStatus(undefined);
-                  setFreeCash(null);
-                  setView('empty');
-                  fetchSessions();
-                }}
+                onAbandon={handleAbandoned}
                 onBack={() => setView(skipTotp ? 'broker' : '2fa')}
               />
             </div>
