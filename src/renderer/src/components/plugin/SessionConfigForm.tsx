@@ -20,6 +20,8 @@ import { isStartBlockedForNoCash, NO_CASH_START_MESSAGE } from '../../lib/noCash
 interface Props {
   sessionId: string;
   freeCash?: number | null;
+  /** The free cash from this session's TOTP login response, for the no-cash check. */
+  loginCash?: number | null;
   onSuccess: (result?: { scheduled?: boolean }) => void;
   onAbandon: () => void;
   onBack: () => void;
@@ -37,7 +39,7 @@ function savedId(c: SavedConfig): string {
   return String(c._id || (c as any).id || '');
 }
 
-export default function SessionConfigForm({ sessionId, freeCash, onSuccess, onAbandon, onBack }: Props) {
+export default function SessionConfigForm({ sessionId, freeCash, loginCash, onSuccess, onAbandon, onBack }: Props) {
   const [config, setConfig] = useState<TradingConfigurationDraft>(createDefaultConfig());
   const [alphas, setAlphas] = useState<AlphasInfo | null>(null);
   const [loading, setLoading] = useState(false);
@@ -127,7 +129,7 @@ export default function SessionConfigForm({ sessionId, freeCash, onSuccess, onAb
       ...payload,
     };
     try {
-      if (await isStartBlockedForNoCash(sessionId, freeCash ?? null)) {
+      if (await isStartBlockedForNoCash(sessionId, loginCash ?? null)) {
         setError(NO_CASH_START_MESSAGE);
         return;
       }

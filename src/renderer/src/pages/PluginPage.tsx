@@ -43,6 +43,8 @@ export default function PluginPage({ initialSession = null }: { initialSession?:
   const [sessionId, setSessionId] = useState<string | null>(initialSession?.python_session_id ?? null);
   const [sessionStatus, setSessionStatus] = useState<string | undefined>(initialSession?.status);
   const [freeCash, setFreeCash] = useState<number | null>(null);
+  // The free cash from a session's own TOTP login response: what the no-cash check goes by.
+  const [loginCash, setLoginCash] = useState<{ sessionId: string; cash: number } | null>(null);
   const [sessions, setSessions] = useState<TradingSession[]>([]);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<TradingSession | null>(null);
@@ -149,6 +151,7 @@ export default function PluginPage({ initialSession = null }: { initialSession?:
   // A session with no broker cash gets its own page instead of Configure Session.
   const [cashCheck, setCashCheck] = useState<{ sessionId: string; blocked: boolean } | null>(null);
   const configuring = view === 'config' && !!sessionId;
+  const thisLoginCash = loginCash && loginCash.sessionId === sessionId ? loginCash.cash : null;
 
   useEffect(() => {
     if (!configuring || !sessionId) {
@@ -157,9 +160,9 @@ export default function PluginPage({ initialSession = null }: { initialSession?:
     }
     let cancelled = false;
     const done = (blocked: boolean) => { if (!cancelled) setCashCheck({ sessionId, blocked }); };
-    isStartBlockedForNoCash(sessionId, freeCash).then(done, () => done(false));
+    isStartBlockedForNoCash(sessionId, thisLoginCash).then(done, () => done(false));
     return () => { cancelled = true; };
-  }, [configuring, sessionId, freeCash]);
+  }, [configuring, sessionId, thisLoginCash]);
 
   const checkingCash = configuring && cashCheck?.sessionId !== sessionId;
   const noBalance = configuring && !checkingCash && !!cashCheck?.blocked;
@@ -186,7 +189,7 @@ export default function PluginPage({ initialSession = null }: { initialSession?:
       saved_configuration_id: configId,
       ...payload,
     };
-    isStartBlockedForNoCash(sessionId, freeCash)
+    isStartBlockedForNoCash(sessionId, thisLoginCash)
       .then(async (blocked) => {
         if (blocked) {
           toast.error(NO_CASH_START_MESSAGE);
@@ -251,6 +254,7 @@ export default function PluginPage({ initialSession = null }: { initialSession?:
                 onSuccess={(info) => {
                   if (info?.freeCash != null) {
                     setFreeCash(info.freeCash);
+                    setLoginCash({ sessionId, cash: info.freeCash });
                     rememberBrokerCash(info.freeCash);
                   }
                   setSessionStatus('authenticated');
@@ -271,6 +275,7 @@ export default function PluginPage({ initialSession = null }: { initialSession?:
               <SessionConfigForm
                 sessionId={sessionId}
                 freeCash={freeCash}
+                loginCash={thisLoginCash}
                 onSuccess={(result) => {
                   setSessionStatus(result?.scheduled ? 'authenticated' : 'trading_active');
                   setView('dashboard');

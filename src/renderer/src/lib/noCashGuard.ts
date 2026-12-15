@@ -1,17 +1,25 @@
 import { pickCash } from './brokerCash';
+import { isBlockedForNoCash, withTimeout } from './noCashDecision';
 import { pluginApi } from './pluginApi';
 
 export const NO_CASH_START_MESSAGE =
   'Your broker account had no available cash when you connected, so trading cannot start. Add funds with your broker, then start a new session.';
 
+// A slow gateway must not hold the page: past this, the stored figure counts as unknown.
+const STORED_CASH_TIMEOUT_MS = 8000;
+
 /**
  * True when the session's broker balance is known to be zero or less.
- * An unknown or unreadable balance does not block the start.
+ * `loginCash` is only the figure from this session's TOTP response (never one
+ * picked from other fields). An unknown or unreadable balance does not block.
  */
 export async function isStartBlockedForNoCash(sessionId: string, loginCash: number | null): Promise<boolean> {
+  if (loginCash != null) return isBlockedForNoCash(loginCash, null);
   // Only free_cash: the other fields on a session are allocations and ledger figures.
-  const stored = await pluginApi.getSessionStatus(sessionId)
-    .then(res => pickCash({ free_cash: res.data?.free_cash }), () => null);
-  const cash = stored ?? loginCash;
-  return cash != null && cash <= 0;
+  const stored = await withTimeout(
+    pluginApi.getSessionStatus(sessionId).then(res => pickCash({ free_cash: res.data?.free_cash })),
+    STORED_CASH_TIMEOUT_MS,
+    null,
+  );
+  return isBlockedForNoCash(null, stored);
 }
