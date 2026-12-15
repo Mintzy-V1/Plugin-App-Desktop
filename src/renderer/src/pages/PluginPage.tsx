@@ -19,7 +19,7 @@ import { isConfigurableSessionStatus, isTerminalSessionStatus } from '../lib/ses
 import { pluginErrorMessage } from '../lib/pluginErrors';
 import { buildStartPayloadFromConfiguration } from '../lib/pluginTradingConfig';
 import { clearRememberedBrokerCash, pickCash, rememberBrokerCash } from '../lib/brokerCash';
-import { isStartBlockedForNoCash, NO_CASH_START_MESSAGE } from '../lib/noCashGuard';
+import { isStartBlockedForNoCash, NO_CASH_START_MESSAGE, readLoginCash, rememberLoginCash } from '../lib/noCashGuard';
 
 type PluginView = 'empty' | 'broker' | '2fa' | 'config' | 'dashboard' | 'saved';
 
@@ -151,7 +151,12 @@ export default function PluginPage({ initialSession = null }: { initialSession?:
   // A session with no broker cash gets its own page instead of Configure Session.
   const [cashCheck, setCashCheck] = useState<{ sessionId: string; blocked: boolean } | null>(null);
   const configuring = view === 'config' && !!sessionId;
-  const thisLoginCash = loginCash && loginCash.sessionId === sessionId ? loginCash.cash : null;
+  // Kept across a page change or restart: a reopened session goes by its own login too.
+  const thisLoginCash = (loginCash && loginCash.sessionId === sessionId ? loginCash.cash : null)
+    ?? (sessionId ? readLoginCash(sessionId) : null);
+  // The session on screen now, for checks that finish after the user may have moved on.
+  const currentSessionRef = useRef(sessionId);
+  currentSessionRef.current = sessionId;
 
   useEffect(() => {
     if (!configuring || !sessionId) {
@@ -191,6 +196,8 @@ export default function PluginPage({ initialSession = null }: { initialSession?:
     };
     isStartBlockedForNoCash(sessionId, thisLoginCash)
       .then(async (blocked) => {
+        // The user opened another session while the cash was being checked: start nothing.
+        if (currentSessionRef.current !== startPayload.session_id) return;
         if (blocked) {
           toast.error(NO_CASH_START_MESSAGE);
           return;
@@ -198,8 +205,10 @@ export default function PluginPage({ initialSession = null }: { initialSession?:
         const res = await pluginApi.startTrading(startPayload);
         const scheduled = !!(res.data as { scheduled?: boolean } | undefined)?.scheduled;
         toast.success(scheduled ? 'Trading will auto-start at 10:30 AM' : 'Trading started from saved strategy');
-        setSessionStatus(scheduled ? 'authenticated' : 'trading_active');
-        setView('dashboard');
+        if (currentSessionRef.current === startPayload.session_id) {
+          setSessionStatus(scheduled ? 'authenticated' : 'trading_active');
+          setView('dashboard');
+        }
         fetchSessions();
       })
       .catch((err: any) => {
@@ -255,6 +264,7 @@ export default function PluginPage({ initialSession = null }: { initialSession?:
                   if (info?.freeCash != null) {
                     setFreeCash(info.freeCash);
                     setLoginCash({ sessionId, cash: info.freeCash });
+                    rememberLoginCash(sessionId, info.freeCash);
                     rememberBrokerCash(info.freeCash);
                   }
                   setSessionStatus('authenticated');

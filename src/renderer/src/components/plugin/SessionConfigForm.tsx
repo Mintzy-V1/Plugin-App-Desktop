@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { ArrowLeft, ArrowRight, Loader2, Settings2, Bookmark, XCircle } from 'lucide-react';
 import { pluginApi, supportsLeverageMultiplier } from '../../lib/pluginApi';
 import type { SavedConfig } from '../../lib/pluginApi';
@@ -54,6 +54,12 @@ export default function SessionConfigForm({ sessionId, freeCash, loginCash, onSu
   const [leverageValue, setLeverageValue] = useState(1);
   const [appliedLeverage, setAppliedLeverage] = useState<number | null>(null);
   const showLeverage = supportsLeverageMultiplier();
+  // The cash check can take seconds: a start must not fire for a session the user has left.
+  const liveSessionRef = useRef<string | null>(sessionId);
+  useEffect(() => {
+    liveSessionRef.current = sessionId;
+    return () => { liveSessionRef.current = null; };
+  }, [sessionId]);
 
   useEffect(() => {
     setSavedLoading(true);
@@ -129,7 +135,9 @@ export default function SessionConfigForm({ sessionId, freeCash, loginCash, onSu
       ...payload,
     };
     try {
-      if (await isStartBlockedForNoCash(sessionId, loginCash ?? null)) {
+      const blocked = await isStartBlockedForNoCash(sessionId, loginCash ?? null);
+      if (liveSessionRef.current !== startPayload.session_id) return;
+      if (blocked) {
         setError(NO_CASH_START_MESSAGE);
         return;
       }

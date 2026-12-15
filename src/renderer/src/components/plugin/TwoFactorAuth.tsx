@@ -4,30 +4,12 @@ import { pluginApi } from '../../lib/pluginApi';
 import { pluginErrorMessage } from '../../lib/pluginErrors';
 import { useAuth } from '../../context/AuthContext';
 import { brokerFromName, brokerInfo } from '../../lib/brokers';
+import { extractLoginFreeCash } from '../../lib/noCashDecision';
 
 interface Props {
   sessionId: string;
   onSuccess: (info?: { freeCash?: number | null }) => void;
   onBack: () => void;
-}
-
-function extractFreeCash(data: Record<string, any> | undefined | null): number | null {
-  if (!data) return null;
-  // The engine counts a balance the broker did not send as 0 in its details, and flags it.
-  if (data.account_info?.balance_details?.free_cash_known === false) return null;
-  const candidates = [
-    data.free_cash,
-    data.account_info?.free_cash,
-    data.account_info?.balance_details?.free_cash,
-    data.account_info?.balance_details?.data?.availablecash,
-    data.account_info?.balance_details?.raw?.data?.availablecash,
-  ];
-  for (const c of candidates) {
-    if (c == null || c === '') continue;
-    const n = Number(c);
-    if (Number.isFinite(n)) return n;
-  }
-  return null;
 }
 
 export default function TwoFactorAuth({ sessionId, onSuccess, onBack }: Props) {
@@ -49,7 +31,7 @@ export default function TwoFactorAuth({ sessionId, onSuccess, onBack }: Props) {
     setError(null);
     try {
       const res = await pluginApi.submitTotp(sessionId, totp, needsPin ? pin.trim() : undefined);
-      const freeCash = extractFreeCash(res.data as Record<string, any>);
+      const freeCash = extractLoginFreeCash(res.data as Record<string, any>);
       onSuccess({ freeCash });
     } catch (err: unknown) {
       setError(pluginErrorMessage(err, 'Invalid code. Try a fresh TOTP from your authenticator.'));
