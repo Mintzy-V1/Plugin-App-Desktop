@@ -3,7 +3,7 @@ import { decodeJwtPayload, getToken } from './authToken';
 const STORAGE_KEY = 'mintzy.broker.cash';
 
 /** The remembered figure belongs to one Mintzy account; another account on this PC never sees it. */
-function currentUserId(): string | null {
+export function currentUserId(): string | null {
   const id = decodeJwtPayload(getToken())?.userId;
   return typeof id === 'string' ? id : null;
 }

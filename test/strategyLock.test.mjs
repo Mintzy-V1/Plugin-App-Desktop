@@ -20,9 +20,10 @@ const account = (over = {}) => ({
   ...over,
 });
 
-test('market hours are 09:00 to 15:30 IST on weekdays', () => {
-  assert.equal(isStrategyLockHours(ist('2026-12-08T08:59')), false);
-  assert.equal(isStrategyLockHours(ist('2026-12-08T09:00')), true);
+test('strategy changes are locked from 10:30 to 15:30 IST on weekdays', () => {
+  assert.equal(isStrategyLockHours(ist('2026-12-08T09:00')), false);
+  assert.equal(isStrategyLockHours(ist('2026-12-08T10:29')), false);
+  assert.equal(isStrategyLockHours(ist('2026-12-08T10:30')), true);
   assert.equal(isStrategyLockHours(ist('2026-12-08T15:29')), true);
   assert.equal(isStrategyLockHours(ist('2026-12-08T15:30')), false);
   assert.equal(isStrategyLockHours(ist('2026-12-11T12:00')), true);  // Friday
@@ -31,8 +32,8 @@ test('market hours are 09:00 to 15:30 IST on weekdays', () => {
 });
 
 test('market hours follow the IST clock whatever the machine time zone', () => {
-  assert.equal(isStrategyLockHours(new Date('2026-12-14T03:29:00Z')), false); // Monday 08:59 IST
-  assert.equal(isStrategyLockHours(new Date('2026-12-14T03:30:00Z')), true);  // Monday 09:00 IST
+  assert.equal(isStrategyLockHours(new Date('2026-12-14T04:59:00Z')), false); // Monday 10:29 IST
+  assert.equal(isStrategyLockHours(new Date('2026-12-14T05:00:00Z')), true);  // Monday 10:30 IST
   assert.equal(isStrategyLockHours(new Date('2026-12-11T19:00:00Z')), false); // Saturday 00:30 IST
 });
 

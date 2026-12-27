@@ -5,18 +5,19 @@ import type { BrokerAccount } from './adminApi';
  * (services/engineRouting/marketHours.js and decide.js); the panel mirrors it so the
  * controls are locked before anyone tries.
  *
- * Market hours: from the 09:00 pre-open to the 15:30 close, IST, Monday to Friday.
- * Nobody, the master included, changes or cancels a strategy then. Exchange holidays
+ * Market hours: from 10:30, when the day's sessions start, to the 15:30 close, IST,
+ * Monday to Friday. Nobody, the master included, changes or cancels a strategy then;
+ * a change made before 10:30 applies to that day's session. Exchange holidays
  * are not known, so a weekday holiday is locked too.
  */
-export const MARKET_LOCK_TEXT = '9:00 AM–3:30 PM IST, Monday to Friday';
+export const MARKET_LOCK_TEXT = '10:30 AM–3:30 PM IST, Monday to Friday';
 export const MARKET_LOCK_REASON = 'Locked during market hours';
 
-const LOCK_FROM_MINUTES = 9 * 60;
+const LOCK_FROM_MINUTES = 10 * 60 + 30;
 const LOCK_UNTIL_MINUTES = 15 * 60 + 30;
 const WEEKDAYS = new Set(['Mon', 'Tue', 'Wed', 'Thu', 'Fri']);
 
-/** True while strategy changes are locked: a weekday, 09:00 <= IST time < 15:30. */
+/** True while strategy changes are locked: a weekday, 10:30 <= IST time < 15:30. */
 export function isStrategyLockHours(now: Date = new Date()): boolean {
   const parts = new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Asia/Kolkata', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',

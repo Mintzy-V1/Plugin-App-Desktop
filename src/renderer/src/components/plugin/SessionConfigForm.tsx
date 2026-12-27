@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { ArrowLeft, ArrowRight, Loader2, Settings2, Bookmark, XCircle } from 'lucide-react';
 import { pluginApi, supportsLeverageMultiplier } from '../../lib/pluginApi';
 import type { SavedConfig } from '../../lib/pluginApi';
@@ -15,12 +15,13 @@ import { clampLeverage } from './LeverageMultiplierControl';
 import ConfirmDialog from '../ui/ConfirmDialog';
 import { pluginErrorMessage } from '../../lib/pluginErrors';
 import { isBeforeSimulationStart } from '../../lib/istClock';
-import { readRememberedBrokerCash } from '../../lib/brokerCash';
-import NoAlphaBalanceNotice from './NoAlphaBalanceNotice';
+import { isStartBlockedForNoCash, NO_CASH_START_MESSAGE } from '../../lib/noCashGuard';
 
 interface Props {
   sessionId: string;
   freeCash?: number | null;
+  /** The free cash from this session's TOTP login response, for the no-cash check. */
+  loginCash?: number | null;
   onSuccess: (result?: { scheduled?: boolean }) => void;
   onAbandon: () => void;
   onBack: () => void;
@@ -38,7 +39,7 @@ function savedId(c: SavedConfig): string {
   return String(c._id || (c as any).id || '');
 }
 
-export default function SessionConfigForm({ sessionId, freeCash, onSuccess, onAbandon, onBack }: Props) {
+export default function SessionConfigForm({ sessionId, freeCash, loginCash, onSuccess, onAbandon, onBack }: Props) {
   const [config, setConfig] = useState<TradingConfigurationDraft>(createDefaultConfig());
   const [alphas, setAlphas] = useState<AlphasInfo | null>(null);
   const [loading, setLoading] = useState(false);
@@ -53,6 +54,12 @@ export default function SessionConfigForm({ sessionId, freeCash, onSuccess, onAb
   const [leverageValue, setLeverageValue] = useState(1);
   const [appliedLeverage, setAppliedLeverage] = useState<number | null>(null);
   const showLeverage = supportsLeverageMultiplier();
+  // The cash check can take seconds: a start must not fire for a session the user has left.
+  const liveSessionRef = useRef<string | null>(sessionId);
+  useEffect(() => {
+    liveSessionRef.current = sessionId;
+    return () => { liveSessionRef.current = null; };
+  }, [sessionId]);
 
   useEffect(() => {
     setSavedLoading(true);
@@ -128,6 +135,12 @@ export default function SessionConfigForm({ sessionId, freeCash, onSuccess, onAb
       ...payload,
     };
     try {
+      const blocked = await isStartBlockedForNoCash(sessionId, loginCash ?? null);
+      if (liveSessionRef.current !== startPayload.session_id) return;
+      if (blocked) {
+        setError(NO_CASH_START_MESSAGE);
+        return;
+      }
       const res = await pluginApi.startTrading(startPayload);
       const scheduled = !!(res.data as { scheduled?: boolean } | undefined)?.scheduled;
       onSuccess({ scheduled });
@@ -211,7 +224,6 @@ export default function SessionConfigForm({ sessionId, freeCash, onSuccess, onAb
                 Pick a saved strategy to fill the form, then start — or edit the fields below first.
               </p>
             )}
-            <NoAlphaBalanceNotice cash={freeCash ?? readRememberedBrokerCash()} />
           </div>
 
           <TradingConfigurationFields
