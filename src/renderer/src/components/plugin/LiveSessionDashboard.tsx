@@ -578,8 +578,8 @@ export default function LiveSessionDashboard({ sessionId, initialStatus, initial
       <header className="rounded-xl border border-line bg-surface">
         <div className="flex flex-wrap items-center gap-x-8 gap-y-3 px-5 py-3">
           <div ref={setSummaryHost} className="min-w-0 flex-1" />
-          <div className="flex flex-col items-end gap-2">
-            <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
+            <div className="order-2 flex items-center gap-2">
               {canControl && isConfigurableSessionStatus(effectiveStatus) && !readOnly && (
                 <button type="button" onClick={onConfigure}
                   className="flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[12px] font-semibold text-secondary transition-colors hover:bg-subtle focus:outline-none focus-visible:ring-2 focus-visible:ring-gain/30">
@@ -607,24 +607,22 @@ export default function LiveSessionDashboard({ sessionId, initialStatus, initial
                 <span className={`h-1.5 w-1.5 rounded-full bg-current ${isLiveSessionStatus(effectiveStatus) ? 'animate-pulse' : 'opacity-70'}`} aria-hidden="true" />
                 {simRunning && !hasLiveCutoff ? 'Simulating' : (sessionStatusLabel(sessionStatus) || 'Loading…')}
               </p>
-              {simLabel && <span className={`rounded-md px-1.5 py-0.5 text-xs font-medium ${simulationStatusBadgeClass(simulationStatus)}`}>Simulation {simLabel.toLowerCase()}</span>}
-              {readOnly && <span className="text-xs font-medium text-secondary">Read-only</span>}
+              {simLabel && simulationStatus !== 'completed' && <span className={`rounded-md px-1.5 py-0.5 text-xs font-medium ${simulationStatusBadgeClass(simulationStatus)}`}>Simulation {simLabel.toLowerCase()}</span>}
+              {!showEngine && lockedNotice}
               {!connected ? (
                 <span className="flex items-center gap-1.5 text-xs font-semibold text-attention"><WifiOff className="h-3.5 w-3.5" aria-hidden="true" /> Reconnecting…</span>
-              ) : lastUpdated && (
+              ) : lastUpdated && !readOnly && (
                 <span className="text-xs tabular-nums text-muted">Updated {lastUpdated.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>
               )}
             </div>
           </div>
         </div>
-        {(showEngine || lockedNotice) && (
+        {showEngine && (
           <div className="border-t border-line px-5 py-1.5">
-            {showEngine ? (
-              <EngineStatePanel sessionId={sessionId} runAction={runEngineAction} ordersHost={ordersHost}
-                onOrderCount={setOrderCount} onShowOrders={() => setTab('orders')}>
-                {lockedNotice}
-              </EngineStatePanel>
-            ) : lockedNotice}
+            <EngineStatePanel sessionId={sessionId} runAction={runEngineAction} ordersHost={ordersHost}
+              onOrderCount={setOrderCount} onShowOrders={() => setTab('orders')}>
+              {lockedNotice}
+            </EngineStatePanel>
           </div>
         )}
       </header>

@@ -731,7 +731,7 @@ export function buildGuide(broker: BrokerType, linked: boolean): { name: string;
           />
           <p>The top panel always shows the whole session. The line under it reports the engine, prices, working orders and locked stocks. Click a count to see the stocks behind it.</p>
           <ul>
-            <li><strong>Positions</strong> shows every stock on one board: open ones first, then closed, then simulation. Green is profit, red is loss, and a stronger colour means a larger amount. Point at an open stock to exit it. Switch to Table for booked and open figures. Stocks do not move while prices change; “Sort again” appears when the order is out of date.</li>
+            <li><strong>Positions</strong> shows every stock on one board. Real positions are coloured tiles: green is profit, red is loss, and a stronger colour means a larger amount. Simulation results are listed separately below and are not part of your P&amp;L. Point at an open stock to exit it. Switch to Table for booked and open figures. The order refreshes every 15 seconds, but never while you are pointing at the list.</li>
             <li><strong>Chart</strong> shows P&amp;L over the day for all stocks. Click a stock in Positions to open its chart, with its orders and alerts beside it.</li>
             <li><strong>Working orders</strong> lists orders still waiting at {name}.</li>
           </ul>

@@ -371,6 +371,7 @@ export default function LivePnlPanel({ sessionId, logRows, liveStartedAtMs, simC
   }, [totalPnl, realizedPnl, unrealizedPnl, tickerMap, liveAt]);
   const scopeTotals = selectedSet ? sumNet(selectedSet, tickerMap) : bookTotals;
 
+  const ended = readOnly || stopped;
   const rows: PositionRow[] = tickerList.map(([symbol, data]) => {
     const net = symbolNet(data);
     const phase = tickerPhaseFor(symbol, tickerPhases, pyramidFlow);
@@ -378,7 +379,9 @@ export default function LivePnlPanel({ sessionId, logRows, liveStartedAtMs, simC
     return {
       symbol, side: data.side, qty, phase,
       booked: net.realized, open: net.unrealized, total: net.total,
-      isOpen: Number.isFinite(qty) && qty > 0 && (liveAt == null || phase === 'live'),
+      // The quantity comes from the last log row, so an ended session can still report one
+      // for a position whose result is fully booked.
+      isOpen: Number.isFinite(qty) && qty > 0 && (liveAt == null || phase === 'live') && !(ended && net.unrealized === 0),
       locked: lockedSymbols?.has(symbol.replace(/-EQ$/, '')),
     };
   });
@@ -396,10 +399,8 @@ export default function LivePnlPanel({ sessionId, logRows, liveStartedAtMs, simC
 
   const notices = (
     <>
-      {stopped && (
-        <p className="text-[13px] text-secondary">Session ended. These are the last recorded figures.</p>
-      )}
-      {!stopped && marketClosed && hasFigures && (
+      {/* The owner's top bar already shows a market clock */}
+      {source.viewOnly && !ended && marketClosed && hasFigures && (
         <p className="text-[13px] text-secondary">Market is closed. These are the last figures from this session.</p>
       )}
       {!stopped && !connected && (
@@ -513,7 +514,7 @@ export default function LivePnlPanel({ sessionId, logRows, liveStartedAtMs, simC
       {/* Drawn only while its tab is open: a chart sized inside a hidden tab opens blank or badly zoomed. */}
       {chartHost && chartOpen && createPortal(chart, chartHost)}
       {notices}
-      <PositionsTable rows={rows} selected={selectedSet} onSelect={openSymbol}
+      <PositionsTable rows={rows} live={liveAt != null} ended={ended} selected={selectedSet} onSelect={openSymbol}
         onExit={stopped ? undefined : onExitSymbol} exiting={exitingSymbols} />
     </div>
   );
