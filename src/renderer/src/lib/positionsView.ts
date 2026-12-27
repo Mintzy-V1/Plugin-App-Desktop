@@ -41,6 +41,22 @@ export function countPositions(rows: PositionRow[]): Record<PositionFilter, numb
 /** Default order: open positions, then finished, then simulation-only; A to Z inside each. */
 const group = (r: PositionRow) => (r.isOpen ? 0 : r.phase === 'live' ? 1 : 2);
 
+const GROUP_LABELS = ['Open', 'Closed', 'Simulation'];
+
+/** The board's sections, in the order the rows are given. Empty sections are left out. */
+export function groupPositions(rows: PositionRow[]): Array<{ label: string; rows: PositionRow[]; total: number }> {
+  return GROUP_LABELS.map((label, i) => {
+    const members = rows.filter((r) => group(r) === i);
+    return { label, rows: members, total: members.reduce((sum, r) => sum + r.total, 0) };
+  }).filter((g) => g.rows.length > 0);
+}
+
+/** Tile colour strength in percent. Square root, so one outlier does not wash out the rest. */
+export function heat(total: number, largest: number): number {
+  if (!total || !largest) return 0;
+  return Math.round(6 + 34 * Math.sqrt(Math.min(1, Math.abs(total) / largest)));
+}
+
 export function orderPositions(rows: PositionRow[], sort: PositionSort): string[] {
   const sign = sort.dir === 'asc' ? 1 : -1;
   return [...rows].sort((a, b) => {

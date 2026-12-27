@@ -37,7 +37,6 @@ import { loadLivePnlHistory } from '../../lib/livePnlHistory';
 
 import TickerScopeDropdown, { formatTickerScopeLabel } from './TickerScopeDropdown';
 import SessionTradingChart from './SessionTradingChart';
-import PnlSpread from './PnlSpread';
 import PositionsTable from './PositionsTable';
 import type { PositionRow } from '../../lib/positionsView';
 
@@ -47,9 +46,12 @@ interface Props {
   freeCash: string;
   /** Stocks the engine locked for the day (upper case). */
   lockedSymbols?: ReadonlySet<string>;
-  /** A stock was picked from the header chart (the owner may need to switch tabs). */
-  onSelectSymbol?: (symbol: string) => void;
-  /** Orders and alerts for one stock, shown under its chart. */
+  /** The Chart tab's panel, and whether that tab is open. */
+  chartHost: HTMLElement | null;
+  chartOpen: boolean;
+  /** A stock was picked: show the Chart tab. */
+  onOpenChart: () => void;
+  /** Orders and alerts for one stock, shown beside its chart. */
   renderActivity?: (symbol: string) => ReactNode;
   sessionId: string;
   logRows?: LogTickerHint[];
@@ -76,7 +78,7 @@ function sumNet(symbols: Iterable<string>, map: Record<string, SymbolRow>) {
   return { total: realized + unrealized, realized, unrealized };
 }
 
-export default function LivePnlPanel({ sessionId, logRows, liveStartedAtMs, simCloseRows, readOnly = false, summaryHost, freeCash, lockedSymbols, renderActivity, onSelectSymbol, onExitSymbol, exitingSymbols }: Props) {
+export default function LivePnlPanel({ sessionId, logRows, liveStartedAtMs, simCloseRows, readOnly = false, summaryHost, freeCash, lockedSymbols, renderActivity, chartHost, chartOpen, onOpenChart, onExitSymbol, exitingSymbols }: Props) {
   const source = useSessionDataSource();
   const pyramidFlow = source.supportsPyramidPnl();
   const [totalPnl, setTotalPnl] = useState(0);
@@ -381,20 +383,19 @@ export default function LivePnlPanel({ sessionId, logRows, liveStartedAtMs, simC
     };
   });
   const solo = selectedSet?.size === 1 ? [...selectedSet][0] : null;
-  const toggleSymbol = (symbol: string) => setSelectedTickers(solo === symbol ? null : [symbol]);
+  const soloRow = rows.find((r) => r.symbol === solo);
+  const openSymbol = (symbol: string) => { setSelectedTickers([symbol]); onOpenChart(); };
   const hasFigures = ready || chartHistory.length > 0 || tickerList.length > 0;
   const placeholder = !hasFigures;
   const marketClosed = isAfterMarketCloseIST();
 
   const summary = (
     <SessionResult total={bookTotals.total} booked={bookTotals.realized} open={bookTotals.unrealized}
-      freeCash={freeCash} format={formatMoney} unavailable={placeholder}>
-      <PnlSpread rows={rows} selected={selectedSet} onSelect={onSelectSymbol ? (s) => { setSelectedTickers([s]); onSelectSymbol(s); } : toggleSymbol} />
-    </SessionResult>
+      freeCash={freeCash} format={formatMoney} unavailable={placeholder} />
   );
 
-  return (
-    <div className="flex flex-col gap-3">
+  const notices = (
+    <>
       {stopped && (
         <p className="text-[13px] text-secondary">Session ended. These are the last recorded figures.</p>
       )}
@@ -412,18 +413,25 @@ export default function LivePnlPanel({ sessionId, logRows, liveStartedAtMs, simC
           Waiting for the first P&amp;L update…
         </div>
       )}
+    </>
+  );
 
-      {summaryHost ? createPortal(summary, summaryHost) : summary}
-
-      <div className="grid items-start gap-4 @min-[1000px]:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
-        <PositionsTable rows={rows} selected={selectedSet} onSelect={toggleSymbol}
-          onExit={stopped ? undefined : onExitSymbol} exiting={exitingSymbols} />
-
+  const showActivity = solo != null && renderActivity != null;
+  const chart = (
+    <div className="flex flex-col gap-3">
+      {notices}
+      <div className={`grid items-start gap-4 ${showActivity ? '@min-[1000px]:grid-cols-[minmax(0,1fr)_20rem]' : ''}`}>
         <section aria-label="P&L detail" className="min-w-0 rounded-xl border border-line bg-surface p-4">
           <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
               <div className="flex items-baseline gap-3">
                 <h2 className="truncate text-base font-semibold text-ink">{selectedSet ? scopeLabel : 'All stocks'}</h2>
+                {soloRow && !stopped && onExitSymbol && soloRow.isOpen && soloRow.phase === 'live' && (
+                  <button type="button" disabled={exitingSymbols?.has(soloRow.symbol)} onClick={() => onExitSymbol(soloRow.symbol, soloRow.qty)}
+                    className="shrink-0 rounded-md border border-line px-2.5 py-1 text-xs font-semibold text-loss hover:bg-loss-soft disabled:opacity-50">
+                    {exitingSymbols?.has(soloRow.symbol) ? 'Exiting…' : 'Exit position'}
+                  </button>
+                )}
                 {selectedSet && (
                   <button type="button" onClick={() => setSelectedTickers(null)} className="shrink-0 text-xs font-semibold text-brand hover:underline">Show all</button>
                 )}
@@ -488,15 +496,25 @@ export default function LivePnlPanel({ sessionId, logRows, liveStartedAtMs, simC
                 : `Not enough samples yet for ${scopeLabel}.`}
             </p>
           )}
-
-          {solo && renderActivity && (
-            <div className="mt-4 border-t border-line pt-4">
-              <h3 className="mb-3 text-[13px] font-semibold text-ink">Orders and alerts</h3>
-              <div className="max-h-72 overflow-y-auto">{renderActivity(solo)}</div>
-            </div>
-          )}
         </section>
+        {showActivity && (
+          <section aria-label={`${solo} orders and alerts`} className="min-w-0 rounded-xl border border-line bg-surface p-4">
+            <h2 className="mb-3 text-[13px] font-semibold text-ink">Orders and alerts</h2>
+            <div className="max-h-[32rem] overflow-y-auto">{renderActivity(solo)}</div>
+          </section>
+        )}
       </div>
+    </div>
+  );
+
+  return (
+    <div className="flex flex-col gap-3">
+      {summaryHost ? createPortal(summary, summaryHost) : summary}
+      {/* Drawn only while its tab is open: a chart sized inside a hidden tab opens blank or badly zoomed. */}
+      {chartHost && chartOpen && createPortal(chart, chartHost)}
+      {notices}
+      <PositionsTable rows={rows} selected={selectedSet} onSelect={openSymbol}
+        onExit={stopped ? undefined : onExitSymbol} exiting={exitingSymbols} />
     </div>
   );
 }

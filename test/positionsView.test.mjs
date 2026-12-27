@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_SORT, applyOrder, countPositions, filterPositions, nextSort, orderPositions, orderSignature } from '../src/renderer/src/lib/positionsView.ts';
+import { DEFAULT_SORT, applyOrder, countPositions, filterPositions, groupPositions, heat, nextSort, orderPositions, orderSignature } from '../src/renderer/src/lib/positionsView.ts';
 
 const row = (symbol, over = {}) => ({ symbol, qty: 0, booked: 0, open: 0, total: 0, phase: 'live', isOpen: false, ...over });
 const rows = [
@@ -45,4 +45,17 @@ test('heading clicks go worst first, best first, default', () => {
   const a = nextSort(DEFAULT_SORT, 'total');
   const b = nextSort(a, 'total');
   assert.deepEqual([a.dir, b.dir, nextSort(b, 'total')], ['asc', 'desc', DEFAULT_SORT]);
+});
+
+test('board sections keep the given order and add up; empty ones are left out', () => {
+  const groups = groupPositions(rows);
+  assert.deepEqual(groups.map((g) => [g.label, g.rows.map((r) => r.symbol), g.total]), [['Open', ['WIPRO', 'INFY'], -260], ['Closed', ['ACC'], -10], ['Simulation', ['BEL'], -90]]);
+  assert.deepEqual(groupPositions([rows[1]]).map((g) => g.label), ['Closed']);
+});
+
+test('tile colour grows with the size of the result and stays readable', () => {
+  assert.equal(heat(0, 500), 0);
+  assert.equal(heat(-500, 500), 40);
+  assert.equal(heat(500, 500), 40);
+  assert.ok(heat(50, 500) > heat(5, 500));
 });
