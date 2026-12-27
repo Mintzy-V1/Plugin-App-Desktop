@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, Search } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { ArrowDown, ArrowUp, LayoutGrid, List, Search } from 'lucide-react';
+import PositionsBoard from './PositionsBoard';
 import { formatMoney } from '../../lib/livePnlModel';
 import { formatTradeLabel } from '../../lib/tradeSignals';
 import {
-  DEFAULT_SORT, applyOrder, countPositions, filterPositions, nextSort, orderPositions, orderSignature,
+  applyOrder, countPositions, filterPositions, mayReorder, nextSort, orderPositions, orderSignature,
   type PositionFilter, type PositionRow, type PositionSort, type PositionSortKey,
 } from '../../lib/positionsView';
 
@@ -15,10 +16,26 @@ const FILTERS: Array<{ id: PositionFilter; label: string }> = [
   { id: 'simulation', label: 'Simulation' },
 ];
 
+const SORTS: Array<{ id: string; label: string; sort: PositionSort }> = [
+  { id: 'loss', label: 'Biggest loss first', sort: { key: 'total', dir: 'asc' } },
+  { id: 'profit', label: 'Biggest profit first', sort: { key: 'total', dir: 'desc' } },
+  { id: 'name', label: 'A to Z', sort: { key: 'symbol', dir: 'asc' } },
+];
+
+type View = 'board' | 'table';
+const VIEW_KEY = 'mintzy.session.positionsView';
+const readView = (): View => {
+  try { return localStorage.getItem(VIEW_KEY) === 'table' ? 'table' : 'board'; } catch { return 'board'; }
+};
+
 const money = (n: number) => (n > 0 ? 'text-gain' : n < 0 ? 'text-loss' : 'text-muted');
 
 interface Props {
   rows: PositionRow[];
+  /** Live trading has begun (simulation rows are practice results only). */
+  live: boolean;
+  /** The session is over: figures are final. */
+  ended: boolean;
   selected: ReadonlySet<string> | null;
   onSelect: (symbol: string) => void;
   /** Undefined when this viewer cannot exit positions. */
@@ -26,19 +43,29 @@ interface Props {
   exiting?: ReadonlySet<string>;
 }
 
-/** One slim row per stock. Rows re-order only when asked, or when a stock joins or changes state. */
-export default function PositionsTable({ rows, selected, onSelect, onExit, exiting }: Props) {
+/** All stocks as a board or a table. They never re-order while in use (see mayReorder). */
+export default function PositionsTable({ rows, live, ended, selected, onSelect, onExit, exiting }: Props) {
   const [filter, setFilter] = useState<PositionFilter>('all');
   const [query, setQuery] = useState('');
-  const [sort, setSort] = useState<PositionSort>(DEFAULT_SORT);
-  const [resort, setResort] = useState(0);
+  const [sort, setSort] = useState<PositionSort>(SORTS[0].sort);
+  const [view, setView] = useState<View>(readView);
+  const pickView = (next: View) => {
+    setView(next);
+    try { localStorage.setItem(VIEW_KEY, next); } catch { /* ignore */ }
+  };
+  const [inUse, setInUse] = useState(false);
+  const openedAt = useRef(Date.now());
+  const held = useRef({ signature: '', order: [] as string[], at: 0 });
 
   const counts = countPositions(rows);
-  const signature = `${orderSignature(rows, sort)}|${resort}`;
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- frozen on purpose: see orderSignature
-  const order = useMemo(() => orderPositions(rows, sort), [signature]);
-  const stale = sort.key !== 'status' && orderPositions(rows, sort).join() !== order.join();
-  const shown = applyOrder(filterPositions(rows, filter, query), order);
+  const signature = orderSignature(rows, sort);
+  const now = Date.now();
+  if (signature !== held.current.signature
+    || mayReorder({ inUse, ended, sinceOpenedMs: now - openedAt.current, sinceOrderedMs: now - held.current.at })) {
+    held.current = { signature, order: orderPositions(rows, sort), at: now };
+  }
+  const board = view === 'board';
+  const shown = applyOrder(filterPositions(rows, board ? 'all' : filter, query), held.current.order);
 
   const heading = (key: PositionSortKey, label: string, right = false) => {
     const active = sort.key === key;
@@ -55,25 +82,43 @@ export default function PositionsTable({ rows, selected, onSelect, onExit, exiti
   };
 
   return (
-    <section aria-label="Positions" className="flex min-w-0 flex-col rounded-xl border border-line bg-surface">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-3 border-b border-line p-3">
-        <label className="relative min-w-40 flex-1">
+    <section aria-label="Positions" className={`flex min-w-0 flex-col ${board ? 'gap-5' : 'rounded-xl border border-line bg-surface'}`}>
+      <div className={`flex flex-wrap items-center gap-3 ${board ? '' : 'border-b border-line p-3'}`}>
+        <label className="relative min-w-40 max-w-60 flex-1">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden="true" />
           <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find a stock" aria-label="Find a stock"
             className="w-full rounded-lg border border-line bg-surface py-1.5 pl-8 pr-3 text-[13px] text-ink" />
         </label>
-        <div role="group" aria-label="Show positions" className="flex flex-wrap gap-0.5">
-          {FILTERS.filter((f) => f.id === 'all' || f.id === filter || counts[f.id] > 0).map((f) => (
+        <div role="group" aria-label="Show positions" className="mr-auto flex flex-wrap gap-0.5">
+          {!board && FILTERS.filter((f) => f.id === 'all' || f.id === filter || counts[f.id] > 0).map((f) => (
             <button key={f.id} type="button" aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}
               className={`rounded-md px-2.5 py-1.5 text-[13px] font-medium ${filter === f.id ? 'bg-primary text-on-primary' : 'text-secondary hover:bg-subtle hover:text-ink'}`}>
               {f.label} <span className="tabular-nums opacity-70">{counts[f.id]}</span>
             </button>
           ))}
         </div>
+        <select value={SORTS.find((x) => x.sort.key === sort.key && x.sort.dir === sort.dir)?.id ?? ''} aria-label="Order"
+          onChange={(e) => { const next = SORTS.find((x) => x.id === e.target.value); if (next) setSort(next.sort); }}
+          className="rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[13px] text-ink">
+          {SORTS.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+          <option value="" hidden>Column order</option>
+        </select>
+        <div role="group" aria-label="View" className="flex gap-0.5 rounded-lg bg-subtle p-0.5">
+          {([['board', 'Board', LayoutGrid], ['table', 'Table', List]] as const).map(([id, label, Icon]) => (
+            <button key={id} type="button" aria-pressed={view === id} onClick={() => pickView(id)}
+              className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[13px] font-medium ${view === id ? 'bg-surface text-ink shadow-sm' : 'text-secondary hover:text-ink'}`}>
+              <Icon className="h-3.5 w-3.5" aria-hidden="true" />{label}
+            </button>
+          ))}
+        </div>
       </div>
 
-      <div className={`overflow-auto ${rows.length > 8 ? 'h-[clamp(20rem,calc(100vh-28rem),46rem)]' : ''}`}>
-        <table className="w-full text-left text-[13px]">
+      <div onPointerEnter={() => setInUse(true)} onPointerLeave={() => setInUse(false)} onFocus={() => setInUse(true)} onBlur={() => setInUse(false)}
+        className={board ? '' : rows.length > 8 ? 'h-[clamp(20rem,calc(100vh-21rem),60rem)] overflow-auto' : 'overflow-x-auto'}>
+        {board ? shown.length > 0 && (
+          <PositionsBoard rows={shown} live={live} selected={selected}
+            onSelect={onSelect} onExit={onExit} exiting={exiting} />
+        ) : <table className="w-full text-left text-[13px]">
           <caption className="sr-only">Positions and results for each stock in this session</caption>
           <thead className="sticky top-0 z-10 text-xs text-muted">
             <tr>
@@ -93,7 +138,7 @@ export default function PositionsTable({ rows, selected, onSelect, onExit, exiti
               const quiet = !r.isOpen;
               return (
                 <tr key={r.symbol} onClick={() => onSelect(r.symbol)}
-                  className={`h-10 cursor-pointer border-b border-line/60 ${on ? 'bg-gain-soft/60' : 'hover:bg-subtle'}`}>
+                  className={`h-9 cursor-pointer border-b border-line/60 ${on ? 'bg-gain-soft/60' : 'hover:bg-subtle'}`}>
                   <td className={`px-3 ${on ? 'shadow-[inset_3px_0_0_0_var(--ui-brand)]' : ''}`}>
                     <span className="flex items-center gap-2">
                       <button type="button" aria-pressed={on} onClick={(e) => { e.stopPropagation(); onSelect(r.symbol); }}
@@ -122,17 +167,12 @@ export default function PositionsTable({ rows, selected, onSelect, onExit, exiti
               );
             })}
           </tbody>
-        </table>
+        </table>}
         {shown.length === 0 && (
           <p className="px-6 py-14 text-center text-[13px] text-secondary">
-            {rows.length === 0 ? 'Stocks appear here as soon as the engine reports them.' : 'No stocks match. Clear the search or choose All.'}
+            {rows.length === 0 ? 'Stocks appear here as soon as the engine reports them.' : board ? 'No stocks match. Clear the search.' : 'No stocks match. Clear the search or choose All.'}
           </p>
         )}
-      </div>
-
-      <div className="flex min-h-10 items-center justify-between gap-3 border-t border-line px-3 text-xs text-secondary">
-        <span className="tabular-nums">{shown.length === rows.length ? `${rows.length} stocks` : `${shown.length} of ${rows.length} stocks`}</span>
-        {stale && <button type="button" onClick={() => setResort((n) => n + 1)} className="font-semibold text-brand hover:underline">P&amp;L moved. Sort again</button>}
       </div>
     </section>
   );

@@ -370,11 +370,13 @@ export function buildSyncedSeries(
   const remap = (pts: PnlPoint[]) => (selected ? pts.map((p) => scopedPoint(p, selected)) : pts);
 
   if (liveAt != null) {
-    const simLogs = logSeries.filter((p) => p.ts < liveAt);
     const simSnaps = goodSnaps.filter((p) => p.ts < liveAt);
+    // The two sources total a moment differently, so interleaving them draws false drops:
+    // logs only fill the time before the first snapshot.
+    const simLogs = logSeries.filter((p) => p.ts < Math.min(liveAt, simSnaps[0]?.ts ?? liveAt));
     // Morning segment is the tick history from before the handoff. Logs cover
     // sessions whose history no longer includes those snapshots.
-    const sim = simSnaps.length > 0 ? mergeBySecond(simLogs, simSnaps) : simLogs;
+    const sim = simSnaps.length > 0 ? mergeBySecond(simLogs, remap(simSnaps)) : simLogs;
     let livePts = remap(goodSnaps.filter((p) => p.ts >= liveAt - 60_000));
     if (live && live.ts >= liveAt - 60_000) {
       livePts = mergeBySecond(livePts, remap([live]));

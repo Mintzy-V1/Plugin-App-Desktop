@@ -105,7 +105,7 @@ function alertActions(code: string, symbol?: string | null): Array<{ label: stri
   return [];
 }
 
-type Tab = 'positions' | 'logs' | 'orders' | 'alerts';
+type Tab = 'positions' | 'chart' | 'logs' | 'orders' | 'alerts';
 type LogMode = 'all' | 'live' | 'sim';
 
 export default function LiveSessionDashboard({ sessionId, initialStatus, initialFreeCash, readOnly = false, onStop, onConfigure, engineAction }: Props) {
@@ -114,6 +114,7 @@ export default function LiveSessionDashboard({ sessionId, initialStatus, initial
   const canControl = !source.viewOnly;
   const [tab, setTab] = useState<Tab>('positions');
   const [summaryHost, setSummaryHost] = useState<HTMLDivElement | null>(null);
+  const [chartHost, setChartHost] = useState<HTMLDivElement | null>(null);
   const [ordersHost, setOrdersHost] = useState<HTMLDivElement | null>(null);
   const [orderCount, setOrderCount] = useState(0);
   const [logSearch, setLogSearch] = useState('');
@@ -549,7 +550,7 @@ export default function LiveSessionDashboard({ sessionId, initialStatus, initial
   );
 
   return (
-    <div className="@container flex flex-col gap-4">
+    <div className="@container flex flex-col gap-3">
       {isScheduled && (
         <div className="flex flex-wrap items-center gap-2 rounded-xl border border-attention/25 bg-attention-soft px-5 py-3.5 shadow-sm">
           <Clock className="h-4 w-4 shrink-0 text-attention" aria-hidden="true" />
@@ -575,64 +576,66 @@ export default function LiveSessionDashboard({ sessionId, initialStatus, initial
         </div>
       )}
       <header className="rounded-xl border border-line bg-surface">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line px-5 py-3">
-          <p className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${sessionStatusBadgeClass(simRunning && !hasLiveCutoff ? 'simulation_active' : sessionStatus)}`}>
-            <span className={`h-1.5 w-1.5 rounded-full bg-current ${isLiveSessionStatus(effectiveStatus) ? 'animate-pulse' : 'opacity-70'}`} aria-hidden="true" />
-            {simRunning && !hasLiveCutoff ? 'Simulating' : (sessionStatusLabel(sessionStatus) || 'Loading…')}
-          </p>
-          {simLabel && <span className={`rounded-md px-1.5 py-0.5 text-xs font-medium ${simulationStatusBadgeClass(simulationStatus)}`}>Simulation {simLabel.toLowerCase()}</span>}
-          {readOnly && <span className="text-xs font-medium text-secondary">Read-only</span>}
-          {!connected ? (
-            <span className="flex items-center gap-1.5 text-xs font-semibold text-attention"><WifiOff className="h-3.5 w-3.5" aria-hidden="true" /> Reconnecting…</span>
-          ) : lastUpdated && (
-            <span className="text-xs tabular-nums text-muted">Updated {lastUpdated.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>
-          )}
-          <span className="text-xs text-muted" title={sessionId}>ID {sessionId.length > 18 ? `${sessionId.slice(0, 8)}…${sessionId.slice(-6)}` : sessionId}</span>
-          <span className="flex-1" />
-          <div className="flex items-center gap-2">
-            {canControl && isConfigurableSessionStatus(effectiveStatus) && !readOnly && (
-              <button type="button" onClick={onConfigure}
-                className="flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[12px] font-semibold text-secondary transition-colors hover:bg-subtle focus:outline-none focus-visible:ring-2 focus-visible:ring-gain/30">
-                <Settings2 className="h-3.5 w-3.5" aria-hidden="true" /> Configure
-              </button>
-            )}
-            {canControl && (
-              <button type="button" onClick={handleDownload} disabled={downloading}
-                className="flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[12px] font-semibold text-secondary transition-colors hover:bg-subtle focus:outline-none focus-visible:ring-2 focus-visible:ring-gain/30 disabled:opacity-50">
-                {downloading ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <Download className="h-3.5 w-3.5" aria-hidden="true" />}
-                CSV
-              </button>
-            )}
-            {canControl && showStopControls && (
-              <>
-                <button type="button" onClick={() => setConfirming('stop')}
-                  className="flex items-center gap-1.5 rounded-lg bg-attention-action px-2.5 py-1.5 text-[12px] font-semibold text-on-primary transition-colors hover:bg-attention-action focus:outline-none focus-visible:ring-2 focus-visible:ring-attention/40">
-                  <StopCircle className="h-3.5 w-3.5" aria-hidden="true" /> Stop
+        <div className="flex flex-wrap items-center gap-x-8 gap-y-3 px-5 py-3">
+          <div ref={setSummaryHost} className="min-w-0 flex-1" />
+          <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
+            <div className="order-2 flex items-center gap-2">
+              {canControl && isConfigurableSessionStatus(effectiveStatus) && !readOnly && (
+                <button type="button" onClick={onConfigure}
+                  className="flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[12px] font-semibold text-secondary transition-colors hover:bg-subtle focus:outline-none focus-visible:ring-2 focus-visible:ring-gain/30">
+                  <Settings2 className="h-3.5 w-3.5" aria-hidden="true" /> Configure
                 </button>
-              </>
-            )}
+              )}
+              {canControl && (
+                <button type="button" onClick={handleDownload} disabled={downloading}
+                  className="flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[12px] font-semibold text-secondary transition-colors hover:bg-subtle focus:outline-none focus-visible:ring-2 focus-visible:ring-gain/30 disabled:opacity-50">
+                  {downloading ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <Download className="h-3.5 w-3.5" aria-hidden="true" />}
+                  CSV
+                </button>
+              )}
+              {canControl && showStopControls && (
+                <>
+                  <button type="button" onClick={() => setConfirming('stop')}
+                    className="flex items-center gap-1.5 rounded-lg bg-attention-action px-2.5 py-1.5 text-[12px] font-semibold text-on-primary transition-colors hover:bg-attention-action focus:outline-none focus-visible:ring-2 focus-visible:ring-attention/40">
+                    <StopCircle className="h-3.5 w-3.5" aria-hidden="true" /> Stop
+                  </button>
+                </>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
+              <p title={`Session ${sessionId}`} className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${sessionStatusBadgeClass(simRunning && !hasLiveCutoff ? 'simulation_active' : sessionStatus)}`}>
+                <span className={`h-1.5 w-1.5 rounded-full bg-current ${isLiveSessionStatus(effectiveStatus) ? 'animate-pulse' : 'opacity-70'}`} aria-hidden="true" />
+                {simRunning && !hasLiveCutoff ? 'Simulating' : (sessionStatusLabel(sessionStatus) || 'Loading…')}
+              </p>
+              {simLabel && simulationStatus !== 'completed' && <span className={`rounded-md px-1.5 py-0.5 text-xs font-medium ${simulationStatusBadgeClass(simulationStatus)}`}>Simulation {simLabel.toLowerCase()}</span>}
+              {!showEngine && lockedNotice}
+              {!connected ? (
+                <span className="flex items-center gap-1.5 text-xs font-semibold text-attention"><WifiOff className="h-3.5 w-3.5" aria-hidden="true" /> Reconnecting…</span>
+              ) : lastUpdated && !readOnly && (
+                <span className="text-xs tabular-nums text-muted">Updated {lastUpdated.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>
+              )}
+            </div>
           </div>
         </div>
-        <div ref={setSummaryHost} className="px-5 py-4" />
-        {(showEngine || lockedNotice) && (
-          <div className="border-t border-line px-5 py-2.5">
-            {showEngine ? (
-              <EngineStatePanel sessionId={sessionId} runAction={runEngineAction} ordersHost={ordersHost}
-                onOrderCount={setOrderCount} onShowOrders={() => setTab('orders')}>
-                {lockedNotice}
-              </EngineStatePanel>
-            ) : lockedNotice}
+        {showEngine && (
+          <div className="border-t border-line px-5 py-1.5">
+            <EngineStatePanel sessionId={sessionId} runAction={runEngineAction} ordersHost={ordersHost}
+              onOrderCount={setOrderCount} onShowOrders={() => setTab('orders')}>
+              {lockedNotice}
+            </EngineStatePanel>
           </div>
         )}
       </header>
 
       <Tabs label="Session data" value={activeTab} onChange={setTab} items={[
         { id: 'positions', label: 'Positions' },
+        { id: 'chart', label: 'Chart' },
         { id: 'logs', label: 'Trade log' },
         ...(showEngine ? [{ id: 'orders' as const, label: 'Working orders', count: orderCount }] : []),
         { id: 'alerts', label: 'Notifications', count: unreadCount },
       ]} />
 
+      <div role="tabpanel" id="session-data-panel-chart" aria-labelledby="session-data-tab-chart" hidden={activeTab !== 'chart'} ref={setChartHost} />
       <div role="tabpanel" id="session-data-panel-orders" aria-labelledby="session-data-tab-orders" hidden={activeTab !== 'orders'} ref={setOrdersHost} />
 
       <div role="tabpanel" id="session-data-panel-alerts" aria-labelledby="session-data-tab-alerts" hidden={activeTab !== 'alerts'}>
@@ -680,7 +683,9 @@ export default function LiveSessionDashboard({ sessionId, initialStatus, initial
           summaryHost={summaryHost}
           freeCash={availableCash != null ? formatMoney(availableCash) : '—'}
           lockedSymbols={lockedSymbols}
-          onSelectSymbol={() => setTab('positions')}
+          chartHost={chartHost}
+          chartOpen={activeTab === 'chart'}
+          onOpenChart={() => setTab('chart')}
           renderActivity={(symbol) => (
             <OrderTimeline symbol={symbol} items={buildOrderTimeline(symbol, logs, sessionEvents.events).reverse()} />
           )}

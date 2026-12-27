@@ -19,6 +19,8 @@ import { ZoomIn, ZoomOut, Maximize2, Minimize2 } from 'lucide-react';
 
 const themeColor = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(`--ui-${name}`).trim();
 const IST = 'Asia/Kolkata';
+/** Fills the window under the session header, within reason. */
+const CHART_HEIGHT = 'h-[clamp(20rem,calc(100vh-29rem),40rem)]';
 
 export interface ChartLinePoint {
   ts: number;
@@ -365,7 +367,7 @@ export default function SessionTradingChart({ mode, line, candles, liveAt }: Pro
   }, [expanded]);
 
   return (
-    <div className={expanded ? 'h-[320px]' : undefined}>
+    <div className={expanded ? CHART_HEIGHT : undefined}>
       <div
         className={
           expanded
@@ -410,7 +412,7 @@ export default function SessionTradingChart({ mode, line, candles, liveAt }: Pro
         </div>
         <div
           ref={hostRef}
-          className={expanded ? 'min-h-0 w-full flex-1' : 'h-[320px] w-full'}
+          className={expanded ? 'min-h-0 w-full flex-1' : `${CHART_HEIGHT} w-full`}
           onWheel={(e) => e.stopPropagation()}
         />
       </div>

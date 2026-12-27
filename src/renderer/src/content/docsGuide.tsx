@@ -729,10 +729,10 @@ export function buildGuide(broker: BrokerType, linked: boolean): { name: string;
               ['CSV', 'Downloads stored logs (live) or prefers Mongo logs for past sessions when the VM tradebook is gone.'],
             ]}
           />
-          <p>The top panel always shows the whole session. Each bar is one stock, best to worst; click a bar to open that stock. The line under it reports the engine, prices, working orders and locked stocks. Click a count to see the stocks behind it.</p>
+          <p>The top panel always shows the whole session. The line under it reports the engine, prices, working orders and locked stocks. Click a count to see the stocks behind it.</p>
           <ul>
-            <li><strong>Positions</strong> lists every stock: open ones first, then closed, then simulation. Filter with the buttons, or click a column heading to sort. Rows do not move while prices change; “Sort again” appears when the order is out of date.</li>
-            <li>Click a stock to see its chart, orders and alerts beside the list.</li>
+            <li><strong>Positions</strong> shows every stock on one board. Real positions are coloured tiles: green is profit, red is loss, and a stronger colour means a larger amount. Simulation results are listed separately below and are not part of your P&amp;L. Point at an open stock to exit it. Switch to Table for booked and open figures. The order refreshes every 15 seconds, but never while you are pointing at the list.</li>
+            <li><strong>Chart</strong> shows P&amp;L over the day for all stocks. Click a stock in Positions to open its chart, with its orders and alerts beside it.</li>
             <li><strong>Working orders</strong> lists orders still waiting at {name}.</li>
           </ul>
           <p>Status you may see: Trading, Simulating, Ready, Stopped, Completed, Abandoned, Expired, Error / Failed, Connecting. <strong>Reconnecting…</strong> means the app lost the plugin feed and is retrying — leave the window open.</p>
@@ -786,7 +786,7 @@ export function buildGuide(broker: BrokerType, linked: boolean): { name: string;
         <>
           <p>Line and candle views both plot <strong>session P&amp;L</strong>, not {name} market candles. Axis and hover use the same IST 12-hour clock. Zoom and pan stay inside the data you have.</p>
           <ul>
-            <li>Click a stock in the list, or use the dropdown to combine several. The figures above the chart follow that choice; the session total at the top does not.</li>
+            <li>Click a stock in Positions, or use the dropdown to combine several. The figures above the chart follow that choice; the session total at the top does not.</li>
             {isTradex
               ? <li>The series is live P&amp;L from the start of the session.</li>
               : <li>After simulation hands off to live, the chart can include the simulation path. The log divider is the same moment.</li>}
