@@ -1,11 +1,13 @@
-import { useEffect, useState } from 'react';
-import { Activity, AlertTriangle, CheckCircle2, Clock, Pause, Play, RefreshCw, XCircle } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { Pause, Play, XCircle } from 'lucide-react';
 import { useSessionDataSource } from '../../context/SessionDataSourceContext';
 import {
   EXIT_ACTIONS, engineHealth, ordersHealth, parseEngineState, pricesHealth,
   type EngineState, type Health,
 } from '../../lib/engineState';
 import ConfirmDialog from '../ui/ConfirmDialog';
+import NamesPopover from './NamesPopover';
 
 const POLL_MS = 5000;
 
@@ -13,6 +15,12 @@ export type EngineAction = 'cancel_order' | 'pause' | 'resume' | 'exit_urgent' |
 
 interface Props {
   sessionId: string;
+  /** Where the working orders table goes (its own tab), so orders never move the page. */
+  ordersHost: HTMLElement | null;
+  onOrderCount: (count: number) => void;
+  onShowOrders: () => void;
+  /** Extra session notices shown at the end of the health line. */
+  children?: ReactNode;
   /** Runs an action as the owner (or admin with the owner's key); undefined = view only. */
   runAction?: (action: EngineAction, body?: Record<string, unknown>) => Promise<void>;
 }
@@ -26,17 +34,18 @@ interface Ask {
   tone: 'danger' | 'warning';
 }
 
-const CHIP: Record<Health, string> = {
-  ok: 'bg-gain-soft text-gain ring-gain/25',
-  warn: 'bg-attention-soft text-attention ring-attention/25',
-  bad: 'bg-loss-soft text-loss ring-loss/25',
-};
+const DOT: Record<Health, string> = { ok: 'bg-gain', warn: 'bg-attention', bad: 'bg-loss' };
+const TEXT: Record<Health, string> = { ok: 'text-secondary', warn: 'text-attention', bad: 'text-loss' };
 
-function Chip({ health, icon, label, title }: { health: Health; icon: React.ReactNode; label: string; title?: string }) {
+function Dot({ health }: { health: Health }) {
+  return <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT[health]}`} aria-hidden="true" />;
+}
+
+/** Quiet when healthy; coloured only when something needs a look. */
+function Check({ health, label, title }: { health: Health; label: string; title?: string }) {
   return (
-    <span title={title} className={`inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[12px] font-semibold ring-1 ${CHIP[health]}`}>
-      {icon}
-      {label}
+    <span title={title} className={`flex items-center gap-1.5 py-1 text-[13px] ${health === 'ok' ? '' : 'font-medium'} ${TEXT[health]}`}>
+      <Dot health={health} />{label}
     </span>
   );
 }
@@ -51,7 +60,7 @@ const dangerBtn = 'rounded-md bg-loss-soft px-2 py-1 text-[12px] font-semibold t
  * broker position the engine does not own, mark one closed at the broker,
  * pause / resume new entries and re-run the pre-live check.
  */
-export default function EngineStatePanel({ sessionId, runAction }: Props) {
+export default function EngineStatePanel({ sessionId, runAction, ordersHost, onOrderCount, onShowOrders, children }: Props) {
   const source = useSessionDataSource();
   const [state, setState] = useState<EngineState | null>(null);
   const [error, setError] = useState(false);
@@ -92,27 +101,78 @@ export default function EngineStatePanel({ sessionId, runAction }: Props) {
   const orders = ordersHealth(state);
   const mismatched = state?.positions.filter((p) => p.mismatch) ?? [];
   const canAct = !!runAction && engine !== 'bad';
+  const orderCount = state?.orders.length ?? 0;
+  useEffect(() => { onOrderCount(orderCount); }, [orderCount]);
+
+  const ordersTable = orderCount === 0 ? (
+    <p className="rounded-xl border border-line bg-surface px-6 py-14 text-center text-[13px] text-secondary">
+      No orders are waiting at your broker right now.
+    </p>
+  ) : (
+    <div className="overflow-x-auto rounded-xl border border-line bg-surface">
+          <table className="w-full text-[13px]">
+            <thead className="text-left text-xs text-muted">
+              <tr><th className="py-2 pl-3 pr-3 font-medium">Stock</th><th className="pr-3 font-medium">Order</th><th className="pr-3 font-medium">Side</th><th className="pr-3 font-medium text-right">Qty</th><th className="pr-3 font-medium text-right">Filled</th><th className="pr-3 font-medium text-right">Waiting</th><th className="pl-5 pr-3 font-medium">Try</th><th /></tr>
+            </thead>
+            <tbody>
+              {state!.orders.map((o) => {
+                const exit = EXIT_ACTIONS.has(o.actionType);
+                return (
+                  <tr key={o.orderId} className="border-t border-line">
+                    <td className="py-2 pl-3 pr-3 font-semibold">{o.symbol}</td>
+                    <td className="whitespace-nowrap pr-3 tabular-nums text-muted" title={o.orderId}>{o.actionType.replace(/_/g, ' ').toLowerCase()}</td>
+                    <td className="pr-3">{o.side}</td>
+                    <td className="pr-3 text-right tabular-nums">{o.qty}</td>
+                    <td className="pr-3 text-right tabular-nums">{o.filled}</td>
+                    <td className={`pr-3 text-right tabular-nums ${o.ageS > 90 ? 'text-attention' : ''}`}>{sec(o.ageS)}</td>
+                    <td className="pl-5 pr-3">{o.attempt}{o.cancelSent ? ' · cancelling' : ''}{o.blocked ? ` · ${o.blocked}` : ''}</td>
+                    <td className="whitespace-nowrap py-1 pr-3 text-right">
+                      {canAct && exit && (
+                        <button type="button" className={`${dangerBtn} mr-1.5`} disabled={busy}
+                          onClick={() => setAsk({ action: 'exit_urgent', body: { symbol: o.symbol }, title: `Exit ${o.symbol} now at a wider price?`, description: 'The engine sends the exit further through the market so it fills faster. The fill may be a little worse than the screen price.', label: 'Exit now', tone: 'danger' })}>
+                          Exit now
+                        </button>
+                      )}
+                      {canAct && !o.cancelSent && (
+                        <button type="button" className={btn} disabled={busy}
+                          onClick={() => setAsk({ action: 'cancel_order', body: { order_id: o.orderId }, title: `Cancel this ${o.symbol} order?`, description: exit ? 'This cancels the exit order: the position stays open until another exit fills.' : 'Anything already filled stays and is managed as usual.', label: 'Cancel order', tone: exit ? 'danger' : 'warning' })}>
+                          <XCircle className="mr-1 inline h-3 w-3" aria-hidden="true" />Cancel
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+    </div>
+  );
 
   return (
-    <div className="rounded-xl border border-line bg-surface p-4 shadow-sm">
-      <div className="flex flex-wrap items-center gap-2">
-        <Chip health={engine} icon={<Activity className="h-3.5 w-3.5" aria-hidden="true" />}
-          label={engine === 'ok' ? 'Engine running' : error || !state ? 'Engine not reporting' : `Engine quiet ${sec(Date.now() / 1000 - state.at)}`} />
-        <Chip health={prices.health} icon={<Clock className="h-3.5 w-3.5" aria-hidden="true" />}
-          label={prices.stale.length ? `No live price: ${prices.stale.join(', ')}` : 'Live prices'}
-          title={state ? Object.entries(state.ltpAgeS).map(([s, a]) => `${s}: ${a == null ? 'none' : sec(a)}`).join('\n') : undefined} />
-        <Chip health={orders} icon={<RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />}
-          label={`${state?.orders.length ?? 0} working order${state?.orders.length === 1 ? '' : 's'}`} />
-        <Chip health={mismatched.length ? 'bad' : 'ok'}
-          icon={mismatched.length ? <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" /> : <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />}
-          label={mismatched.length ? `${mismatched.length} position${mismatched.length === 1 ? '' : 's'} differ from your broker` : 'Positions match your broker'} />
-        {state?.preflight && (
-          <Chip health={state.preflight.ok ? 'ok' : 'bad'} icon={<CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />}
-            label={state.preflight.ok ? 'Pre-live check passed' : 'Pre-live check failed'}
-            title={Object.entries(state.preflight.checks || {}).map(([k, v]) => `${k}: ${v.detail}`).join('\n')} />
+    <div>
+      {ordersHost && createPortal(ordersTable, ordersHost)}
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
+        <Check health={engine}
+          label={engine === 'ok' ? 'Engine running' : error || !state ? 'Engine not reporting' : `Engine quiet ${sec(Date.now() / 1000 - state.at)}`}
+          title={state?.lastCycle ? `Last cycle ${state.lastCycle.slice(11, 16)}` : undefined} />
+        {prices.stale.length ? (
+          <NamesPopover className="text-loss" label={<><Dot health="bad" />{prices.stale.length} without a live price</>}
+            note="No price in the last 2 minutes."
+            items={prices.stale.map((s) => ({ name: s, detail: state?.ltpAgeS[s] == null ? 'No price yet' : `${sec(state.ltpAgeS[s]!)} old` }))} />
+        ) : <Check health={prices.health} label={prices.health === 'ok' ? 'Prices live' : prices.health === 'warn' ? 'Prices slow' : 'No prices'} />}
+        {orderCount > 0 && (
+          <button type="button" onClick={onShowOrders} className={`flex items-center gap-1.5 rounded-md py-1 text-[13px] font-medium hover:underline ${TEXT[orders]}`}>
+            <Dot health={orders} />{orderCount} working order{orderCount === 1 ? '' : 's'}
+          </button>
         )}
-        {state?.paused && <Chip health="warn" icon={<Pause className="h-3.5 w-3.5" aria-hidden="true" />} label="New entries paused" />}
-        {state?.lastCycle && <span className="text-[12px] text-muted">Last cycle {state.lastCycle.slice(11, 16)}</span>}
+        {state && <Check health={mismatched.length ? 'bad' : 'ok'}
+          label={mismatched.length ? `${mismatched.length} position${mismatched.length === 1 ? '' : 's'} differ from your broker` : 'Matches your broker'} />}
+        {state?.preflight && !state.preflight.ok && (
+          <NamesPopover className="text-loss" label={<><Dot health="bad" />Pre-live check failed</>}
+            items={Object.entries(state.preflight.checks || {}).map(([k, v]) => ({ name: k.replace(/_/g, ' '), detail: v.detail }))} />
+        )}
+        {state?.paused && <Check health="warn" label="New entries paused" />}
+        {children}
         <span className="flex-1" />
         {canAct && (
           <>
@@ -139,48 +199,8 @@ export default function EngineStatePanel({ sessionId, runAction }: Props) {
         <p className="mt-3 rounded-lg bg-loss-soft px-3 py-2 text-[12px] font-medium text-loss">{state.exitError}</p>
       )}
 
-      {state && state.orders.length > 0 && (
-        <div className="mt-3 overflow-x-auto">
-          <table className="w-full text-[12px]">
-            <thead className="text-left text-muted">
-              <tr><th className="py-1 pr-3">Stock</th><th className="pr-3">Order</th><th className="pr-3">Side</th><th className="pr-3 text-right">Qty</th><th className="pr-3 text-right">Filled</th><th className="pr-3 text-right">Waiting</th><th className="pr-3">Try</th><th /></tr>
-            </thead>
-            <tbody>
-              {state.orders.map((o) => {
-                const exit = EXIT_ACTIONS.has(o.actionType);
-                return (
-                  <tr key={o.orderId} className="border-t border-line">
-                    <td className="py-1.5 pr-3 font-semibold">{o.symbol}</td>
-                    <td className="whitespace-nowrap pr-3 font-mono text-muted" title={o.orderId}>{o.actionType.replace(/_/g, ' ').toLowerCase()}</td>
-                    <td className="pr-3">{o.side}</td>
-                    <td className="pr-3 text-right font-mono">{o.qty}</td>
-                    <td className="pr-3 text-right font-mono">{o.filled}</td>
-                    <td className={`pr-3 text-right font-mono ${o.ageS > 90 ? 'text-attention' : ''}`}>{sec(o.ageS)}</td>
-                    <td className="pr-3">{o.attempt}{o.cancelSent ? ' · cancelling' : ''}{o.blocked ? ` · ${o.blocked}` : ''}</td>
-                    <td className="whitespace-nowrap py-1 text-right">
-                      {canAct && exit && (
-                        <button type="button" className={`${dangerBtn} mr-1.5`} disabled={busy}
-                          onClick={() => setAsk({ action: 'exit_urgent', body: { symbol: o.symbol }, title: `Exit ${o.symbol} now at a wider price?`, description: 'The engine sends the exit further through the market so it fills faster. The fill may be a little worse than the screen price.', label: 'Exit now', tone: 'danger' })}>
-                          Exit now
-                        </button>
-                      )}
-                      {canAct && !o.cancelSent && (
-                        <button type="button" className={btn} disabled={busy}
-                          onClick={() => setAsk({ action: 'cancel_order', body: { order_id: o.orderId }, title: `Cancel this ${o.symbol} order?`, description: exit ? 'This cancels the exit order: the position stays open until another exit fills.' : 'Anything already filled stays and is managed as usual.', label: 'Cancel order', tone: exit ? 'danger' : 'warning' })}>
-                          <XCircle className="mr-1 inline h-3 w-3" aria-hidden="true" />Cancel
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-
       {mismatched.length > 0 && (
-        <div className="mt-3 space-y-1.5">
+        <div className="mt-3 max-h-56 space-y-1.5 overflow-y-auto">
           {mismatched.map((p) => (
             <div key={p.symbol} className="flex flex-wrap items-center gap-2 rounded-lg bg-loss-soft px-3 py-2 text-[12px] text-loss">
               <span className="font-semibold">{p.symbol}</span>

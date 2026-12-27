@@ -729,6 +729,12 @@ export function buildGuide(broker: BrokerType, linked: boolean): { name: string;
               ['CSV', 'Downloads stored logs (live) or prefers Mongo logs for past sessions when the VM tradebook is gone.'],
             ]}
           />
+          <p>The top panel always shows the whole session. Each bar is one stock, best to worst; click a bar to open that stock. The line under it reports the engine, prices, working orders and locked stocks. Click a count to see the stocks behind it.</p>
+          <ul>
+            <li><strong>Positions</strong> lists every stock: open ones first, then closed, then simulation. Filter with the buttons, or click a column heading to sort. Rows do not move while prices change; “Sort again” appears when the order is out of date.</li>
+            <li>Click a stock to see its chart, orders and alerts beside the list.</li>
+            <li><strong>Working orders</strong> lists orders still waiting at {name}.</li>
+          </ul>
           <p>Status you may see: Trading, Simulating, Ready, Stopped, Completed, Abandoned, Expired, Error / Failed, Connecting. <strong>Reconnecting…</strong> means the app lost the plugin feed and is retrying — leave the window open.</p>
           <p>Past sessions stay readable (logs, P&amp;L, CSV). Stop buttons are hidden. After market close, last recorded P&amp;L stays on screen.</p>
           <Danger>
@@ -751,10 +757,10 @@ export function buildGuide(broker: BrokerType, linked: boolean): { name: string;
       title: 'Trade logs',
       body: (
         <>
-          <p>Each row is a fill or status update from the {name} session. Times are IST. Date looks like 25/8/2026; time sits on the next line with am/pm.</p>
+          <p>Each row is a fill or status update from the {name} session. Times are IST. The newest row is on top; click “Newest first” to flip the order. Filter by stock, or by live and simulation.</p>
           <ul>
             <li><strong>Sim</strong> badge — simulation row. Kept for history. Performance tiles ignore them.</li>
-            <li>Untagged rows after the green <strong>Live trading</strong> divider are live {name} fills.</li>
+            <li>Untagged rows under the green <strong>Live trading</strong> heading are live {name} fills.</li>
             <li>Signal and action are pills (including wait). Quantity is kept through the sim→live handoff — a zero from the engine is not treated as a fill.</li>
             <li>P&amp;L, capital, change, and return follow that row’s snapshot.</li>
           </ul>
@@ -780,7 +786,7 @@ export function buildGuide(broker: BrokerType, linked: boolean): { name: string;
         <>
           <p>Line and candle views both plot <strong>session P&amp;L</strong>, not {name} market candles. Axis and hover use the same IST 12-hour clock. Zoom and pan stay inside the data you have.</p>
           <ul>
-            <li>Ticker dropdown or tiles — one symbol, several, or all. Booked vs open cards follow that scope.</li>
+            <li>Click a stock in the list, or use the dropdown to combine several. The figures above the chart follow that choice; the session total at the top does not.</li>
             {isTradex
               ? <li>The series is live P&amp;L from the start of the session.</li>
               : <li>After simulation hands off to live, the chart can include the simulation path. The log divider is the same moment.</li>}
