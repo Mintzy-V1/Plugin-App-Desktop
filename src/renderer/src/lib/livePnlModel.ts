@@ -33,11 +33,13 @@ export interface LogTickerHint {
 /**
  * Live P&L poll interval. The owner sees 1s updates; an admin watching any
  * account polls every 3s; an ended or stopped session only every 30s. One
- * request is in flight at a time, so a slow gateway never stacks calls.
+ * request is in flight at a time, so a slow gateway never stacks calls. After failed
+ * polls in a row the wait doubles, up to 15s, so a struggling gateway can recover.
  */
-export function livePnlPollMs({ viewOnly, readOnly, stopped }: { viewOnly: boolean; readOnly: boolean; stopped: boolean }): number {
+export function livePnlPollMs({ viewOnly, readOnly, stopped, failures = 0 }: { viewOnly: boolean; readOnly: boolean; stopped: boolean; failures?: number }): number {
   if (readOnly || stopped) return 30000;
-  return viewOnly ? 3000 : 1000;
+  const base = viewOnly ? 3000 : 1000;
+  return failures > 0 ? Math.min(base * 2 ** Math.min(failures, 4), 15000) : base;
 }
 
 export type ChartType = 'area' | 'candle';

@@ -1,13 +1,25 @@
-/** Receives already formatted results; owns no trading calculations. */
-export function SessionResult({ total, booked, open, positive, bookedPositive, openPositive, scope, unavailable }: {
-  total: string; booked: string; open: string; positive: boolean; bookedPositive: boolean; openPositive: boolean; scope?: string; unavailable?: boolean;
+import type { ReactNode } from 'react';
+
+const tone = (n: number, unavailable?: boolean) => (unavailable ? 'text-muted' : n > 0 ? 'text-gain' : n < 0 ? 'text-loss' : 'text-ink');
+
+/** Receives finished figures; owns no trading calculations. */
+export function SessionResult({ total, booked, open, freeCash, format, unavailable, children }: {
+  total: number; booked: number; open: number; freeCash: string;
+  format: (n: number) => string; unavailable?: boolean; children?: ReactNode;
 }) {
-  return <section aria-label="Session result" className="grid grid-cols-2 overflow-hidden rounded-xl border border-line bg-surface @min-[700px]:grid-cols-[1.6fr_1fr_1fr]">
-    <div className="col-span-2 px-6 py-6 @min-[700px]:col-span-1"><p className="text-xs font-medium uppercase tracking-[0.15em] text-muted">Session result{scope ? ` · ${scope}` : ''}</p>
-      <p className={`mt-3 font-serif text-5xl tracking-tight tabular-nums ${unavailable ? 'text-muted' : positive ? 'text-gain' : 'text-loss'}`}>{total}</p>
-      <p className="mt-3 text-xs text-secondary">{unavailable ? 'Waiting for the first result' : 'Reported P&L for the selected scope'}</p>
-    </div>
-    <div className="border-t border-line px-6 py-6 @min-[700px]:border-l @min-[700px]:border-t-0"><p className="text-xs uppercase tracking-wider text-muted">Booked</p><p className={`mt-3 font-serif text-3xl tabular-nums ${unavailable ? 'text-muted' : bookedPositive ? 'text-gain' : 'text-loss'}`}>{booked}</p><p className="mt-3 text-xs text-secondary">Closed trades</p></div>
-    <div className="border-t border-line px-6 py-6 @min-[700px]:border-l @min-[700px]:border-t-0"><p className="text-xs uppercase tracking-wider text-muted">Open P&L</p><p className={`mt-3 font-serif text-3xl tabular-nums ${unavailable ? 'text-muted' : openPositive ? 'text-gain' : 'text-loss'}`}>{open}</p><p className="mt-3 text-xs text-secondary">Still in the market</p></div>
-  </section>;
+  const show = (n: number) => (unavailable ? '—' : format(n));
+  return (
+    <section aria-label="Session result" className="grid gap-x-12 gap-y-6 @min-[900px]:grid-cols-[auto_minmax(0,1fr)] @min-[900px]:items-end">
+      <div>
+        <p className="text-[13px] text-secondary">Session P&amp;L</p>
+        <p className={`mt-1 whitespace-nowrap font-serif text-5xl leading-none tracking-tight tabular-nums ${tone(total, unavailable)}`}>{show(total)}</p>
+        <dl className="mt-5 flex flex-wrap gap-x-8 gap-y-3 text-[13px]">
+          <div><dt className="text-secondary">Booked</dt><dd className={`mt-0.5 font-semibold tabular-nums ${tone(booked, unavailable)}`}>{show(booked)}</dd></div>
+          <div><dt className="text-secondary">Open</dt><dd className={`mt-0.5 font-semibold tabular-nums ${tone(open, unavailable)}`}>{show(open)}</dd></div>
+          <div><dt className="text-secondary">Free cash</dt><dd className="mt-0.5 font-semibold tabular-nums text-ink">{freeCash}</dd></div>
+        </dl>
+      </div>
+      {children}
+    </section>
+  );
 }

@@ -59,11 +59,13 @@ import {
 } from '../../lib/sessionStatus';
 import { downloadSessionCsv } from '../../lib/downloadSessionCsv';
 import { pickCash, rememberBrokerCash } from '../../lib/brokerCash';
+import { loadLivePnlHistory } from '../../lib/livePnlHistory';
 
 import { lockReasonText, parseLockedOutSymbols, resolveLockedOut, type LockedOutSymbol } from '../../lib/lockedOut';
 import LivePnlPanel from './LivePnlPanel';
 import EngineStatePanel, { type EngineAction } from './EngineStatePanel';
-import OrderTimelineDialog from './OrderTimelineDialog';
+import OrderTimelineDialog, { OrderTimeline } from './OrderTimelineDialog';
+import NamesPopover from './NamesPopover';
 import { buildOrderTimeline } from '../../lib/orderTimeline';
 import TradeActionPill from './TradeActionPill';
 import { pluginErrorMessage } from '../../lib/pluginErrors';
@@ -103,16 +105,21 @@ function alertActions(code: string, symbol?: string | null): Array<{ label: stri
   return [];
 }
 
-type Tab = 'logs' | 'pnl' | 'alerts';
+type Tab = 'positions' | 'logs' | 'orders' | 'alerts';
+type LogMode = 'all' | 'live' | 'sim';
 
 export default function LiveSessionDashboard({ sessionId, initialStatus, initialFreeCash, readOnly = false, onStop, onConfigure, engineAction }: Props) {
   const toast = useToast();
   const source = useSessionDataSource();
   const canControl = !source.viewOnly;
-  const [tab, setTab] = useState<Tab>('logs');
+  const [tab, setTab] = useState<Tab>('positions');
   const [summaryHost, setSummaryHost] = useState<HTMLDivElement | null>(null);
-  const [positionsHost, setPositionsHost] = useState<HTMLDivElement | null>(null);
+  const [ordersHost, setOrdersHost] = useState<HTMLDivElement | null>(null);
+  const [orderCount, setOrderCount] = useState(0);
   const [logSearch, setLogSearch] = useState('');
+  const [logSymbol, setLogSymbol] = useState('');
+  const [logMode, setLogMode] = useState<LogMode>('all');
+  const [newestFirst, setNewestFirst] = useState(true);
   // Engine errors for this session: popup (owner, running session), toast for warnings,
   // and the Notifications tab (raw details for admins)
   const sessionEvents = useSessionEvents(sessionId, {
@@ -319,8 +326,7 @@ export default function LiveSessionDashboard({ sessionId, initialStatus, initial
     setLoading(false);
 
     // Enrichment (background): chart history + pyramid / RMS-exit overlays.
-    const historyRaw = await source.getLivePnlHistory(sessionId, undefined, 10)
-      .then(r => r.data).catch(() => null);
+    const historyRaw = await loadLivePnlHistory(source, sessionId).catch(() => null);
     const fetchPyramid = source.supportsPyramidPnl() && shouldFetchPyramidPnl(readOnly);
     const pyramidRaw = fetchPyramid
       ? await source.getPyramidPnl(sessionId).then(r => r.data).catch(() => null)
@@ -393,7 +399,10 @@ export default function LiveSessionDashboard({ sessionId, initialStatus, initial
     else setSessionStatus('');
     if (initialFreeCash != null && Number.isFinite(initialFreeCash)) setAvailableCash(initialFreeCash);
     else setAvailableCash(null);
-    setTab('logs');
+    setTab('positions');
+    setLogSearch('');
+    setLogSymbol('');
+    setLogMode('all');
     void fetchDashboardRef.current();
 
     // Live sessions poll; past sessions only need a one-shot load (plus a slow refresh).
@@ -508,15 +517,39 @@ export default function LiveSessionDashboard({ sessionId, initialStatus, initial
     }
   };
 
+  const logSymbols = useMemo(
+    () => Array.from(new Set(displayLogs.map((l) => String(l.symbol)))).filter((x) => x && x !== '-').sort((x, y) => x.localeCompare(y)),
+    [displayLogs],
+  );
+  const logCutoff = { hasLiveCutoff, liveStartedAtMs };
+  const hasSimRows = displayLogs.some((l) => resolveSimulation(l, logCutoff));
   const filteredLogs = useMemo(() => {
     const q = logSearch.trim().toLowerCase();
-    return displayLogs.map((log, index) => ({ log, index })).filter(({ log }) => !q || [log.symbol, log.action, log.signal].some(v => String(v).toLowerCase().includes(q)));
-  }, [displayLogs, logSearch]);
-  const logPages = usePagination(filteredLogs, 50, logSearch);
+    const cutoff = { hasLiveCutoff, liveStartedAtMs };
+    const rows = displayLogs.map((log, index) => ({ log, index, sim: resolveSimulation(log, cutoff) })).filter(({ log, sim }) => (
+      (!logSymbol || String(log.symbol) === logSymbol)
+      && (logMode === 'all' || (logMode === 'sim') === sim)
+      && (!q || [log.symbol, log.action, log.signal].some((v) => String(v).toLowerCase().includes(q)))
+    ));
+    return newestFirst ? rows.reverse() : rows;
+  }, [displayLogs, logSearch, logSymbol, logMode, newestFirst, hasLiveCutoff, liveStartedAtMs]);
+  const logPages = usePagination(filteredLogs, 50, `${logSearch}|${logSymbol}|${logMode}|${newestFirst}`);
+  const logFiltered = !!logSearch || !!logSymbol || logMode !== 'all';
+  const clearLogFilters = () => { setLogSearch(''); setLogSymbol(''); setLogMode('all'); };
+
+  const lockedSymbols = useMemo(() => new Set(lockedOut.map((x) => x.symbol)), [lockedOut]);
+  const showEngine = isLiveSessionStatus(effectiveStatus) && liveStartedAtMs != null;
+  // The Orders tab goes away when the session ends; never leave the viewer on a missing tab.
+  const activeTab: Tab = tab === 'orders' && !showEngine ? 'positions' : tab;
+  const lockedNotice = lockedOut.length > 0 && (
+    <NamesPopover className="text-attention"
+      label={<><Lock className="h-3.5 w-3.5" aria-hidden="true" />{lockedOut.length} locked for today</>}
+      note={`${lockedOutReasons ? `Reason: ${lockedOutReasons}. ` : ''}These stocks will not trade again in this session.`}
+      items={lockedOut.map((x) => ({ name: x.symbol, title: x.message, detail: lockedOutReasons ? undefined : lockReasonText(x.reason) }))} />
+  );
 
   return (
-    <div className="page-stack @container">
-      <div ref={setSummaryHost} />
+    <div className="@container flex flex-col gap-4">
       {isScheduled && (
         <div className="flex flex-wrap items-center gap-2 rounded-xl border border-attention/25 bg-attention-soft px-5 py-3.5 shadow-sm">
           <Clock className="h-4 w-4 shrink-0 text-attention" aria-hidden="true" />
@@ -541,108 +574,68 @@ export default function LiveSessionDashboard({ sessionId, initialStatus, initial
           )}
         </div>
       )}
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-3 rounded-xl border border-line/80 bg-surface px-5 py-4 shadow-sm">
-        <div className="min-w-0">
-          <p className="text-[11px] font-medium uppercase tracking-wider text-muted">Free cash</p>
-          <p className={`mt-1 text-lg font-semibold tracking-tight ${availableCash != null ? 'text-ink' : 'text-muted'}`}>
-            {availableCash != null ? formatMoney(availableCash) : '—'}
-          </p>
-        </div>
-
-        <div className="hidden h-8 w-px bg-subtle sm:block" aria-hidden="true" />
-
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <p className="text-[11px] font-medium uppercase tracking-wider text-muted">Session</p>
-            <span className="font-mono text-[11px] text-secondary" title={sessionId}>{sessionId.length > 18 ? `${sessionId.slice(0, 8)}…${sessionId.slice(-6)}` : sessionId}</span>
-            {readOnly && <span className="rounded-md bg-subtle px-1.5 py-0.5 text-[11px] font-semibold text-secondary">Read-only</span>}
-            {simLabel && (
-              <span className={`rounded-md px-1.5 py-0.5 text-[11px] font-semibold ${simulationStatusBadgeClass(simulationStatus)}`}>
-                Simulation · {simLabel}
-              </span>
-            )}
-            {!connected && (
-              <span className="flex items-center gap-1 rounded-md bg-attention-soft px-1.5 py-0.5 text-[11px] font-semibold text-attention">
-                <WifiOff className="h-3 w-3" aria-hidden="true" /> Reconnecting…
-              </span>
-            )}
-          </div>
-          <p className={`mt-1.5 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${sessionStatusBadgeClass(simRunning && !hasLiveCutoff ? 'simulation_active' : sessionStatus)}`}>
+      <header className="rounded-xl border border-line bg-surface">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line px-5 py-3">
+          <p className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${sessionStatusBadgeClass(simRunning && !hasLiveCutoff ? 'simulation_active' : sessionStatus)}`}>
             <span className={`h-1.5 w-1.5 rounded-full bg-current ${isLiveSessionStatus(effectiveStatus) ? 'animate-pulse' : 'opacity-70'}`} aria-hidden="true" />
-            {simRunning && !hasLiveCutoff
-              ? 'Simulating'
-              : (sessionStatusLabel(sessionStatus) || 'Loading…')}
+            {simRunning && !hasLiveCutoff ? 'Simulating' : (sessionStatusLabel(sessionStatus) || 'Loading…')}
           </p>
-          {lastUpdated && (
-            <p className="mt-1 text-[11px] text-muted">
-              Updated {lastUpdated.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
-            </p>
+          {simLabel && <span className={`rounded-md px-1.5 py-0.5 text-xs font-medium ${simulationStatusBadgeClass(simulationStatus)}`}>Simulation {simLabel.toLowerCase()}</span>}
+          {readOnly && <span className="text-xs font-medium text-secondary">Read-only</span>}
+          {!connected ? (
+            <span className="flex items-center gap-1.5 text-xs font-semibold text-attention"><WifiOff className="h-3.5 w-3.5" aria-hidden="true" /> Reconnecting…</span>
+          ) : lastUpdated && (
+            <span className="text-xs tabular-nums text-muted">Updated {lastUpdated.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>
           )}
-        </div>
-
-        <div className="flex items-center gap-2">
-          {canControl && isConfigurableSessionStatus(effectiveStatus) && !readOnly && (
-            <button type="button" onClick={onConfigure}
-              className="flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[12px] font-semibold text-secondary transition-colors hover:bg-subtle focus:outline-none focus-visible:ring-2 focus-visible:ring-gain/30">
-              <Settings2 className="h-3.5 w-3.5" aria-hidden="true" /> Configure
-            </button>
-          )}
-          {canControl && (
-            <button type="button" onClick={handleDownload} disabled={downloading}
-              className="flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[12px] font-semibold text-secondary transition-colors hover:bg-subtle focus:outline-none focus-visible:ring-2 focus-visible:ring-gain/30 disabled:opacity-50">
-              {downloading ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <Download className="h-3.5 w-3.5" aria-hidden="true" />}
-              CSV
-            </button>
-          )}
-          {canControl && showStopControls && (
-            <>
-              <button type="button" onClick={() => setConfirming('stop')}
-                className="flex items-center gap-1.5 rounded-lg bg-attention-action px-2.5 py-1.5 text-[12px] font-semibold text-on-primary transition-colors hover:bg-attention-action focus:outline-none focus-visible:ring-2 focus-visible:ring-attention/40">
-                <StopCircle className="h-3.5 w-3.5" aria-hidden="true" /> Stop
+          <span className="text-xs text-muted" title={sessionId}>ID {sessionId.length > 18 ? `${sessionId.slice(0, 8)}…${sessionId.slice(-6)}` : sessionId}</span>
+          <span className="flex-1" />
+          <div className="flex items-center gap-2">
+            {canControl && isConfigurableSessionStatus(effectiveStatus) && !readOnly && (
+              <button type="button" onClick={onConfigure}
+                className="flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[12px] font-semibold text-secondary transition-colors hover:bg-subtle focus:outline-none focus-visible:ring-2 focus-visible:ring-gain/30">
+                <Settings2 className="h-3.5 w-3.5" aria-hidden="true" /> Configure
               </button>
-            </>
-          )}
-        </div>
-      </div>
-
-      {lockedOut.length > 0 && (
-        <div
-          role="status"
-          className="flex items-start gap-2.5 rounded-xl border border-attention/25 bg-attention-soft px-5 py-3.5 shadow-sm"
-        >
-          <Lock className="mt-0.5 h-4 w-4 shrink-0 text-attention" aria-hidden="true" />
-          <div className="min-w-0 flex-1">
-            <p className="text-[13px] font-semibold text-attention">
-              Locked for today
-              {lockedOutReasons ? <span className="font-medium"> ({lockedOutReasons})</span> : null}
-            </p>
-            <div className="mt-1.5 flex flex-wrap gap-1.5">
-              {lockedOut.map((x) => (
-                <span
-                  key={x.symbol}
-                  title={x.message}
-                  className="rounded-md bg-attention-soft px-1.5 py-0.5 text-[11px] font-semibold text-attention"
-                >
-                  {x.symbol}
-                  {lockedOutReasons ? null : <span className="font-medium"> · {lockReasonText(x.reason)}</span>}
-                </span>
-              ))}
-            </div>
-            <p className="mt-1.5 text-[12px] text-attention/80">
-              These stocks will not trade again in this session. The engine has stopped running cycles for them.
-            </p>
+            )}
+            {canControl && (
+              <button type="button" onClick={handleDownload} disabled={downloading}
+                className="flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[12px] font-semibold text-secondary transition-colors hover:bg-subtle focus:outline-none focus-visible:ring-2 focus-visible:ring-gain/30 disabled:opacity-50">
+                {downloading ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <Download className="h-3.5 w-3.5" aria-hidden="true" />}
+                CSV
+              </button>
+            )}
+            {canControl && showStopControls && (
+              <>
+                <button type="button" onClick={() => setConfirming('stop')}
+                  className="flex items-center gap-1.5 rounded-lg bg-attention-action px-2.5 py-1.5 text-[12px] font-semibold text-on-primary transition-colors hover:bg-attention-action focus:outline-none focus-visible:ring-2 focus-visible:ring-attention/40">
+                  <StopCircle className="h-3.5 w-3.5" aria-hidden="true" /> Stop
+                </button>
+              </>
+            )}
           </div>
         </div>
-      )}
+        <div ref={setSummaryHost} className="px-5 py-4" />
+        {(showEngine || lockedNotice) && (
+          <div className="border-t border-line px-5 py-2.5">
+            {showEngine ? (
+              <EngineStatePanel sessionId={sessionId} runAction={runEngineAction} ordersHost={ordersHost}
+                onOrderCount={setOrderCount} onShowOrders={() => setTab('orders')}>
+                {lockedNotice}
+              </EngineStatePanel>
+            ) : lockedNotice}
+          </div>
+        )}
+      </header>
 
-      {isLiveSessionStatus(effectiveStatus) && liveStartedAtMs != null && (
-        <EngineStatePanel sessionId={sessionId} runAction={runEngineAction} />
-      )}
+      <Tabs label="Session data" value={activeTab} onChange={setTab} items={[
+        { id: 'positions', label: 'Positions' },
+        { id: 'logs', label: 'Trade log' },
+        ...(showEngine ? [{ id: 'orders' as const, label: 'Working orders', count: orderCount }] : []),
+        { id: 'alerts', label: 'Notifications', count: unreadCount },
+      ]} />
 
-      <div ref={setPositionsHost} />
-      <Tabs label="Session data" value={tab} onChange={setTab} items={[{ id: 'logs', label: 'Trade logs' }, { id: 'pnl', label: 'Live P&L' }, { id: 'alerts', label: 'Notifications', count: unreadCount }]} />
+      <div role="tabpanel" id="session-data-panel-orders" aria-labelledby="session-data-tab-orders" hidden={activeTab !== 'orders'} ref={setOrdersHost} />
 
-      <div role="tabpanel" id="session-data-panel-alerts" aria-labelledby="session-data-tab-alerts" hidden={tab !== 'alerts'}>
+      <div role="tabpanel" id="session-data-panel-alerts" aria-labelledby="session-data-tab-alerts" hidden={activeTab !== 'alerts'}>
         <SessionNotifications
           events={sessionEvents.events}
           raw={!canControl}
@@ -681,11 +674,16 @@ export default function LiveSessionDashboard({ sessionId, initialStatus, initial
       )}
 
       {/* Keep both panes mounted so Live P&L history/polling survives tab switches. */}
-      <div role="tabpanel" id="session-data-panel-pnl" aria-labelledby="session-data-tab-pnl" hidden={tab !== 'pnl'}>
+      <div role="tabpanel" id="session-data-panel-positions" aria-labelledby="session-data-tab-positions" hidden={activeTab !== 'positions'}>
         <LivePnlPanel
           key={sessionId}
           summaryHost={summaryHost}
-          positionsHost={positionsHost}
+          freeCash={availableCash != null ? formatMoney(availableCash) : '—'}
+          lockedSymbols={lockedSymbols}
+          onSelectSymbol={() => setTab('positions')}
+          renderActivity={(symbol) => (
+            <OrderTimeline symbol={symbol} items={buildOrderTimeline(symbol, logs, sessionEvents.events).reverse()} />
+          )}
           sessionId={sessionId}
           logRows={logs}
           liveStartedAtMs={liveStartedAtMs}
@@ -700,9 +698,27 @@ export default function LiveSessionDashboard({ sessionId, initialStatus, initial
         />
       </div>
 
-      <div role="tabpanel" id="session-data-panel-logs" aria-labelledby="session-data-tab-logs" hidden={tab !== 'logs'}>
-        <div className="mb-3 flex flex-wrap items-center gap-3"><input type="search" value={logSearch} onChange={e => setLogSearch(e.target.value)} placeholder="Filter symbol, signal or action…" aria-label="Search trade logs" className="min-w-48 flex-1 rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink" /><span className="text-xs text-muted">{filteredLogs.length} matching rows</span>{logSearch && <button type="button" onClick={() => setLogSearch('')} className="text-xs text-gain">Clear filter</button>}</div>
-        <div className="rounded-xl border border-line/80 bg-surface shadow-sm">
+      <div role="tabpanel" id="session-data-panel-logs" aria-labelledby="session-data-tab-logs" hidden={activeTab !== 'logs'}>
+        <div className="mb-3 flex flex-wrap items-center gap-3">
+          <select value={logSymbol} onChange={(e) => setLogSymbol(e.target.value)} aria-label="Stock" className="rounded-lg border border-line bg-surface px-3 py-2 text-[13px] text-ink">
+            <option value="">All stocks</option>
+            {logSymbols.map((x) => <option key={x} value={x}>{x}</option>)}
+          </select>
+          {hasSimRows && hasLiveCutoff && (
+            <select value={logMode} onChange={(e) => setLogMode(e.target.value as LogMode)} aria-label="Live or simulation" className="rounded-lg border border-line bg-surface px-3 py-2 text-[13px] text-ink">
+              <option value="all">Live and simulation</option>
+              <option value="live">Live only</option>
+              <option value="sim">Simulation only</option>
+            </select>
+          )}
+          <input type="search" value={logSearch} onChange={(e) => setLogSearch(e.target.value)} placeholder="Search stock, signal or action" aria-label="Search the trade log"
+            className="min-w-48 flex-1 rounded-lg border border-line bg-surface px-3 py-2 text-[13px] text-ink" />
+          <button type="button" onClick={() => setNewestFirst((v) => !v)} className="rounded-lg border border-line bg-surface px-3 py-2 text-[13px] font-medium text-secondary hover:bg-subtle">
+            {newestFirst ? 'Newest first' : 'Oldest first'}
+          </button>
+          {logFiltered && <button type="button" onClick={clearLogFilters} className="text-[13px] font-semibold text-brand hover:underline">Clear filters</button>}
+        </div>
+        <div className="overflow-hidden rounded-xl border border-line bg-surface">
           {loading && logs.length === 0 && displayLogs.length === 0 ? (
             <div className="flex flex-col items-center justify-center gap-3 px-4 py-12 text-muted">
               <RefreshCw className="h-5 w-5 animate-spin" aria-hidden="true" />
@@ -716,49 +732,43 @@ export default function LiveSessionDashboard({ sessionId, initialStatus, initial
               </p>
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              {displayLogs.some(l => resolveSimulation(l, { hasLiveCutoff, liveStartedAtMs })) && (
-                <p className="border-b border-line bg-subtle px-3.5 py-2 text-[11px] text-muted">
-                  Rows tagged Sim are simulation trades. Untagged rows are live.
-                </p>
-              )}
+            <>
               {displayLogs.some(l => l.rmsHit) && (
                 <p className="border-b border-loss/25 bg-loss-soft px-3.5 py-2 text-[11px] text-loss">
                   Rows tagged RMS were exited by risk management and may not appear in the engine log.
                 </p>
               )}
-              <table className="w-full text-left text-sm">
-                <thead>
-                  <tr className="border-b border-line text-[11px] font-semibold uppercase tracking-wider text-muted">
-                    <th scope="col" className="px-3.5 py-2.5">Time</th>
-                    <th scope="col" className="px-3.5 py-2.5">Symbol</th>
-                    <th scope="col" className="px-3.5 py-2.5">Signal</th>
-                    <th scope="col" className="px-3.5 py-2.5">Action</th>
-                    <th scope="col" className="px-3.5 py-2.5 text-right">Qty</th>
-                    <th scope="col" className="px-3.5 py-2.5 text-right">Price</th>
-                    <th scope="col" className="px-3.5 py-2.5 text-right">Change</th>
-                    <th scope="col" className="px-3.5 py-2.5 text-right">P&L</th>
-                    <th scope="col" className="px-3.5 py-2.5 text-right">Capital</th>
+              <div className="max-h-[clamp(20rem,calc(100vh-22rem),46rem)] overflow-auto">
+              <table className="w-full text-left text-[13px]">
+                <thead className="sticky top-0 z-10">
+                  <tr className="text-xs text-muted">
+                    <th scope="col" className="border-b border-line px-3.5 py-2 font-medium">Time</th>
+                    <th scope="col" className="border-b border-line px-3.5 py-2 font-medium">Symbol</th>
+                    <th scope="col" className="border-b border-line px-3.5 py-2 font-medium">Signal</th>
+                    <th scope="col" className="border-b border-line px-3.5 py-2 font-medium">Action</th>
+                    <th scope="col" className="border-b border-line px-3.5 py-2 font-medium text-right">Qty</th>
+                    <th scope="col" className="border-b border-line px-3.5 py-2 font-medium text-right">Price</th>
+                    <th scope="col" className="border-b border-line px-3.5 py-2 font-medium text-right">Change</th>
+                    <th scope="col" className="border-b border-line px-3.5 py-2 font-medium text-right">P&L</th>
+                    <th scope="col" className="border-b border-line px-3.5 py-2 font-medium text-right">Capital</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {logPages.rows.map(({ log, index: i }) => {
+                  {logPages.rows.map(({ log, index: i, sim: isSimTrade }, at) => {
                     const pnlNum = Number(log.pnl);
                     const changeNum = Number(log.change);
                     const pnlColor = Number.isFinite(pnlNum) ? (pnlNum >= 0 ? 'text-gain' : 'text-loss') : 'text-secondary';
                     const changeColor = Number.isFinite(changeNum) ? (changeNum >= 0 ? 'text-gain' : 'text-loss') : 'text-secondary';
-                    const cutoff = { hasLiveCutoff, liveStartedAtMs };
-                    const isSimTrade = resolveSimulation(log, cutoff);
-                    const prev = i > 0 ? displayLogs[i - 1] : null;
-                    const prevWasSim = prev != null && resolveSimulation(prev, cutoff);
-                    const showLiveDivider = !log.rmsHit && !isSimTrade && (i === 0 || prevWasSim);
+                    // Label each switch between simulation and live, whichever way the list runs
+                    const above = at > 0 ? logPages.rows[at - 1] : null;
+                    const showDivider = hasSimRows && logMode === 'all' && (above == null || above.sim !== isSimTrade);
 
                     return (
                       <Fragment key={`${log.time}-${log.symbol}-${log.rmsHit ? 'rms' : 'row'}-${i}`}>
-                        {showLiveDivider && (
-                          <tr className="bg-gain-soft">
-                            <td colSpan={9} className="px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-gain">
-                              Live trading
+                        {showDivider && (
+                          <tr className={isSimTrade ? 'bg-subtle' : 'bg-gain-soft'}>
+                            <td colSpan={9} className={`px-3.5 py-1.5 text-xs font-semibold ${isSimTrade ? 'text-secondary' : 'text-gain'}`}>
+                              {isSimTrade ? 'Simulation' : 'Live trading'}
                             </td>
                           </tr>
                         )}
@@ -778,10 +788,10 @@ export default function LiveSessionDashboard({ sessionId, initialStatus, initial
                               ? log.lockMessage
                               : isSimTrade ? 'Simulation trade' : undefined}
                         >
-                          <td className="px-3.5 py-2 text-xs font-mono">
-                            <div className="flex flex-col gap-0.5">
+                          <td className="px-3.5 py-2 whitespace-nowrap text-secondary">
+                            <div className="flex items-center gap-2">
                               {log.timeMs != null && (
-                                <span className="whitespace-nowrap">{formatLogDate(log.timeMs)}</span>
+                                <span className="text-muted">{formatLogDate(log.timeMs)}</span>
                               )}
                               <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
                                 {log.rmsHit && (
@@ -823,13 +833,13 @@ export default function LiveSessionDashboard({ sessionId, initialStatus, initial
                           <td className="px-3.5 py-2">
                             <TradeActionPill value={log.action} />
                           </td>
-                          <td className="px-3.5 py-2 text-right font-mono">{formatQuantity(log.quantity, log.action, log.signal)}</td>
-                          <td className="px-3.5 py-2 text-right font-mono">{formatCell(log.price, true)}</td>
-                          <td className={`px-3.5 py-2 text-right font-mono ${changeColor}`}>
+                          <td className="px-3.5 py-2 text-right">{formatQuantity(log.quantity, log.action, log.signal)}</td>
+                          <td className="px-3.5 py-2 text-right">{formatCell(log.price, true)}</td>
+                          <td className={`px-3.5 py-2 text-right ${changeColor}`}>
                             {isPlaceholderValue(log.change) ? '—' : `${Number.isFinite(changeNum) && changeNum > 0 ? '+' : ''}${formatCell(log.change)}${Number.isFinite(changeNum) ? '%' : ''}`}
                           </td>
-                          <td className={`px-3.5 py-2 text-right font-mono ${pnlColor}`}>{formatCell(log.pnl, true)}</td>
-                          <td className="px-3.5 py-2 text-right font-mono">{formatCell(log.capital, true)}</td>
+                          <td className={`px-3.5 py-2 text-right ${pnlColor}`}>{formatCell(log.pnl, true)}</td>
+                          <td className="px-3.5 py-2 text-right">{formatCell(log.capital, true)}</td>
                         </tr>
                       </Fragment>
                     );
@@ -837,7 +847,8 @@ export default function LiveSessionDashboard({ sessionId, initialStatus, initial
                   {filteredLogs.length === 0 && <tr><td colSpan={9} className="p-8 text-center text-sm text-muted">No trades match this filter.</td></tr>}
                 </tbody>
               </table>
-            </div>
+              </div>
+            </>
           )}
         </div>
         <Pagination {...logPages} label="Trade rows" />

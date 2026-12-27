@@ -29,18 +29,28 @@ import {
 } from '../../lib/livePnlModel';
 import { createPortal } from 'react-dom';
 import { SessionResult } from './SessionResult';
-import { useState, useEffect, useRef, useMemo } from 'react';
+import { useState, useEffect, useRef, useMemo, type ReactNode } from 'react';
 import { Activity, LineChart as LineIcon, CandlestickChart } from 'lucide-react';
 import { useSessionDataSource } from '../../context/SessionDataSourceContext';
 import { isAfterMarketCloseIST } from '../../lib/brokerCash';
+import { loadLivePnlHistory } from '../../lib/livePnlHistory';
 
-import TradeActionPill from './TradeActionPill';
 import TickerScopeDropdown, { formatTickerScopeLabel } from './TickerScopeDropdown';
 import SessionTradingChart from './SessionTradingChart';
+import PnlSpread from './PnlSpread';
+import PositionsTable from './PositionsTable';
+import type { PositionRow } from '../../lib/positionsView';
 
 interface Props {
   summaryHost?: HTMLElement | null;
-  positionsHost?: HTMLElement | null;
+  /** Formatted free cash, shown beside the session result. */
+  freeCash: string;
+  /** Stocks the engine locked for the day (upper case). */
+  lockedSymbols?: ReadonlySet<string>;
+  /** A stock was picked from the header chart (the owner may need to switch tabs). */
+  onSelectSymbol?: (symbol: string) => void;
+  /** Orders and alerts for one stock, shown under its chart. */
+  renderActivity?: (symbol: string) => ReactNode;
   sessionId: string;
   logRows?: LogTickerHint[];
   /** Epoch ms when simulation handed off to live trading. */
@@ -55,29 +65,18 @@ interface Props {
   exitingSymbols?: ReadonlySet<string>;
 }
 
-function TickerPhaseBadge({ phase }: { phase: 'live' | 'simulation' }) {
-  if (phase === 'live') {
-    return (
-      <span
-        title="This ticker switched from simulation to live"
-        className="rounded bg-gain-soft px-1 py-px text-[11px] font-semibold uppercase tracking-wide text-gain"
-      >
-        Live
-      </span>
-    );
+function sumNet(symbols: Iterable<string>, map: Record<string, SymbolRow>) {
+  let realized = 0;
+  let unrealized = 0;
+  for (const sym of symbols) {
+    const part = symbolNet(map[sym]);
+    realized += part.realized;
+    unrealized += part.unrealized;
   }
-  return (
-    <span
-      title="This ticker stayed in simulation and did not pyramid"
-      className="rounded bg-line px-1 py-px text-[11px] font-semibold tracking-wide text-muted"
-    >
-      Simulation
-    </span>
-  );
+  return { total: realized + unrealized, realized, unrealized };
 }
 
-
-export default function LivePnlPanel({ sessionId, logRows, liveStartedAtMs, simCloseRows, readOnly = false, summaryHost, positionsHost, onExitSymbol, exitingSymbols }: Props) {
+export default function LivePnlPanel({ sessionId, logRows, liveStartedAtMs, simCloseRows, readOnly = false, summaryHost, freeCash, lockedSymbols, renderActivity, onSelectSymbol, onExitSymbol, exitingSymbols }: Props) {
   const source = useSessionDataSource();
   const pyramidFlow = source.supportsPyramidPnl();
   const [totalPnl, setTotalPnl] = useState(0);
@@ -135,9 +134,9 @@ export default function LivePnlPanel({ sessionId, logRows, liveStartedAtMs, simC
     };
 
     const loadHistory = () => {
-      source.getLivePnlHistory(sessionId, undefined, 10).then(res => {
-        if (cancelled || !res.data?.snapshots?.length) return;
-        const points = res.data.snapshots
+      loadLivePnlHistory(source, sessionId).then((data) => {
+        if (cancelled || !data?.snapshots?.length) return;
+        const points = data.snapshots
           .map(snapshotPoint)
           .filter((p): p is PnlPoint => p != null);
         if (points.length === 0) {
@@ -172,10 +171,12 @@ export default function LivePnlPanel({ sessionId, logRows, liveStartedAtMs, simC
     }).catch(() => {});
 
     let stoppedSeen = false;
+    let failures = 0;
     const pollLivePnl = async () => {
       try {
         const res = await source.getLivePnl(sessionId);
         if (cancelled) return;
+        failures = 0;
         setConnected(true);
         if (res.data.ready && res.data.data) {
           seededRef.current = true;
@@ -213,10 +214,11 @@ export default function LivePnlPanel({ sessionId, logRows, liveStartedAtMs, simC
           setStopped(true);
         }
       } catch {
+        failures += 1;
         if (!cancelled) setConnected(false);
       } finally {
         if (!cancelled) {
-          const delay = livePnlPollMs({ viewOnly: source.viewOnly, readOnly: readOnlyRef.current, stopped: stoppedSeen });
+          const delay = livePnlPollMs({ viewOnly: source.viewOnly, readOnly: readOnlyRef.current, stopped: stoppedSeen, failures });
           intervalRef.current = setTimeout(pollLivePnl, delay);
         }
       }
@@ -358,137 +360,46 @@ export default function LivePnlPanel({ sessionId, logRows, liveStartedAtMs, simC
     return livePts.length ? livePts[livePts.length - 1] : null;
   }, [chartHistory, liveAt]);
 
-  const scopedCards = useMemo(() => {
-    const fromTickers = (syms: Iterable<string>) => {
-      let realized = 0;
-      let unrealized = 0;
-      for (const sym of syms) {
-        const part = symbolNet(tickerMap[sym]);
-        realized += part.realized;
-        unrealized += part.unrealized;
-      }
-      return { total: realized + unrealized, realized, unrealized };
-    };
-    if (selectedSet) return fromTickers(selectedSet);
-    if (liveAt != null) {
-      return { total: totalPnl, realized: realizedPnl, unrealized: unrealizedPnl };
-    }
-    const held = fromTickers(Object.keys(tickerMap));
-    if (totalPnl === 0 && held.total !== 0) return held;
-    return { total: totalPnl, realized: realizedPnl, unrealized: unrealizedPnl };
-  }, [selectedSet, totalPnl, realizedPnl, unrealizedPnl, tickerMap, liveAt]);
+  // Header figures: always the whole session, whatever is selected below.
+  const bookTotals = useMemo(() => {
+    const reported = { total: totalPnl, realized: realizedPnl, unrealized: unrealizedPnl };
+    if (liveAt != null) return reported;
+    const held = sumNet(Object.keys(tickerMap), tickerMap);
+    return totalPnl === 0 && held.total !== 0 ? held : reported;
+  }, [totalPnl, realizedPnl, unrealizedPnl, tickerMap, liveAt]);
+  const scopeTotals = selectedSet ? sumNet(selectedSet, tickerMap) : bookTotals;
 
-  const isPositive = scopedCards.total >= 0;
+  const rows: PositionRow[] = tickerList.map(([symbol, data]) => {
+    const net = symbolNet(data);
+    const phase = tickerPhaseFor(symbol, tickerPhases, pyramidFlow);
+    const qty = Math.abs(Number(data.qty ?? 0)) || 0;
+    return {
+      symbol, side: data.side, qty, phase,
+      booked: net.realized, open: net.unrealized, total: net.total,
+      isOpen: Number.isFinite(qty) && qty > 0 && (liveAt == null || phase === 'live'),
+      locked: lockedSymbols?.has(symbol.replace(/-EQ$/, '')),
+    };
+  });
+  const solo = selectedSet?.size === 1 ? [...selectedSet][0] : null;
+  const toggleSymbol = (symbol: string) => setSelectedTickers(solo === symbol ? null : [symbol]);
   const hasFigures = ready || chartHistory.length > 0 || tickerList.length > 0;
   const placeholder = !hasFigures;
   const marketClosed = isAfterMarketCloseIST();
 
-  const positions = (
-<div className="rounded-xl border border-line/80 bg-surface p-4 shadow-sm">
-        <div className="mb-3 flex items-baseline justify-between gap-3">
-          <div>
-            <p className="text-[13px] font-semibold text-ink">Positions &amp; ticker results</p>
-            <p className="mt-0.5 text-[11px] text-muted">
-              {tickerList.length > 0
-                ? `${tickerList.length} symbol${tickerList.length === 1 ? '' : 's'} · tap a tile to plot it, or combine from the dropdown`
-                : 'Per-stock results appear here as soon as the engine reports them'}
-            </p>
-          </div>
-          {selectedSet && (
-            <button
-              type="button"
-              onClick={() => setSelectedTickers(null)}
-              className="text-[12px] font-semibold text-info hover:text-info focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 rounded-md px-1"
-            >
-              Select all
-            </button>
-          )}
-        </div>
-        {tickerList.length === 0 ? (
-          <p className="rounded-xl bg-subtle px-4 py-6 text-center text-sm text-muted">
-            No ticker results yet.
-          </p>
-        ) : (
-          <div className="grid gap-2 @min-[640px]:grid-cols-2">
-            {tickerList.map(([sym, data]) => {
-              const total = Number(data.realized_pnl ?? 0) + Number(data.unrealized_pnl ?? 0);
-              const positive = total >= 0;
-              const inScope = selectedSet == null || selectedSet.has(sym);
-              const solo = selectedSet?.size === 1 && selectedSet.has(sym);
-              const phase = tickerPhaseFor(sym, tickerPhases, pyramidFlow);
-              const openQty = Math.abs(Number(data.qty ?? 0));
-              const canExit = !!onExitSymbol && !stopped && phase === 'live'
-                && Number.isFinite(openQty) && openQty > 0;
-              const exiting = exitingSymbols?.has(sym) ?? false;
-              return (
-                <div key={sym} className="flex min-w-0 items-stretch gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (solo) setSelectedTickers(null);
-                    else setSelectedTickers([sym]);
-                  }}
-                  aria-pressed={solo}
-                  className={`flex w-full min-w-0 items-center justify-between gap-3 rounded-xl border px-3.5 py-3 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 ${
-                    solo
-                      ? 'border-brand/25 bg-info-soft'
-                      : inScope
-                        ? 'border-line bg-subtle hover:border-line'
-                        : 'border-line bg-surface opacity-50 hover:opacity-80'
-                  }`}
-                >
-                  <div className="min-w-0">
-                    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                      <p className="truncate text-[13px] font-semibold text-ink" title={sym}>{sym}</p>
-                      <TickerPhaseBadge phase={phase} />
-                    </div>
-                    <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                      {data.side && <TradeActionPill value={data.side} />}
-                      {data.qty != null && Number.isFinite(Number(data.qty)) && Number(data.qty) !== 0 && (
-                        <span className="text-[11px] text-muted">
-                          Qty {(() => {
-                            const q = Math.abs(Number(data.qty));
-                            return Number.isInteger(q) ? q : q.toLocaleString('en-IN');
-                          })()}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                  <p className={`shrink-0 text-right text-[15px] font-semibold tabular-nums ${positive ? 'text-gain' : 'text-loss'}`}>
-                    {formatMoney(total)}
-                  </p>
-                </button>
-                {canExit && (
-                  <button
-                    type="button"
-                    onClick={() => onExitSymbol!(sym, openQty)}
-                    disabled={exiting}
-                    aria-label={`Exit ${sym}`}
-                    title={`Square off ${sym} (${openQty} shares) now`}
-                    className="shrink-0 rounded-xl border border-loss/25 bg-loss-soft px-3 text-[12px] font-semibold text-loss transition-colors hover:bg-loss-soft focus:outline-none focus-visible:ring-2 focus-visible:ring-loss/40 disabled:opacity-50"
-                  >
-                    {exiting ? 'Exiting…' : 'Exit'}
-                  </button>
-                )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
+  const summary = (
+    <SessionResult total={bookTotals.total} booked={bookTotals.realized} open={bookTotals.unrealized}
+      freeCash={freeCash} format={formatMoney} unavailable={placeholder}>
+      <PnlSpread rows={rows} selected={selectedSet} onSelect={onSelectSymbol ? (s) => { setSelectedTickers([s]); onSelectSymbol(s); } : toggleSymbol} />
+    </SessionResult>
   );
 
   return (
-    <div className="page-stack">
+    <div className="flex flex-col gap-3">
       {stopped && (
-        <div className="rounded-xl border border-line bg-subtle px-4 py-2.5 text-sm text-secondary">
-          Session ended. Figures below are the last recorded results.
-        </div>
+        <p className="text-[13px] text-secondary">Session ended. These are the last recorded figures.</p>
       )}
       {!stopped && marketClosed && hasFigures && (
-        <div className="rounded-xl border border-line bg-subtle px-4 py-2.5 text-sm text-secondary">
-          Market is closed. Showing the last P&amp;L from this session — it stays on screen.
-        </div>
+        <p className="text-[13px] text-secondary">Market is closed. These are the last figures from this session.</p>
       )}
       {!stopped && !connected && (
         <div className="rounded-xl border border-attention/25 bg-attention-soft px-4 py-2.5 text-sm font-medium text-attention">
@@ -502,21 +413,29 @@ export default function LivePnlPanel({ sessionId, logRows, liveStartedAtMs, simC
         </div>
       )}
 
-      {summaryHost ? createPortal(<SessionResult total={placeholder ? '—' : formatMoney(scopedCards.total)} booked={placeholder ? '—' : formatMoney(scopedCards.realized)} open={placeholder ? '—' : formatMoney(scopedCards.unrealized)} positive={isPositive} bookedPositive={scopedCards.realized >= 0} openPositive={scopedCards.unrealized >= 0} scope={scopeLabel} unavailable={placeholder} />, summaryHost) : <SessionResult total={placeholder ? '—' : formatMoney(scopedCards.total)} booked={placeholder ? '—' : formatMoney(scopedCards.realized)} open={placeholder ? '—' : formatMoney(scopedCards.unrealized)} positive={isPositive} bookedPositive={scopedCards.realized >= 0} openPositive={scopedCards.unrealized >= 0} scope={scopeLabel} unavailable={placeholder} />}
+      {summaryHost ? createPortal(summary, summaryHost) : summary}
 
-      <div className="rounded-xl border border-line/80 bg-surface p-4 shadow-sm">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+      <div className="grid items-start gap-4 @min-[1000px]:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+        <PositionsTable rows={rows} selected={selectedSet} onSelect={toggleSymbol}
+          onExit={stopped ? undefined : onExitSymbol} exiting={exitingSymbols} />
+
+        <section aria-label="P&L detail" className="min-w-0 rounded-xl border border-line bg-surface p-4">
+          <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
-              <p className="text-[13px] font-semibold text-ink">P&L over the day</p>
-              <p className="mt-0.5 text-[11px] text-muted">
-                {scopeLabel}
-                {chartType === 'candle'
-                  ? ` · 1m P&L candles · ${candleData.length} bars`
-                  : chartHistory.length > 1
-                    ? ` · ${chartHistory.length} samples · from ${formatAxisTick(chartHistory[0].ts, spanMs)}`
-                    : ' · pick tickers to plot'}
-                {liveAt != null ? ' · includes simulation' : ''}
+              <div className="flex items-baseline gap-3">
+                <h2 className="truncate text-base font-semibold text-ink">{selectedSet ? scopeLabel : 'All stocks'}</h2>
+                {selectedSet && (
+                  <button type="button" onClick={() => setSelectedTickers(null)} className="shrink-0 text-xs font-semibold text-brand hover:underline">Show all</button>
+                )}
+              </div>
+              <p className={`mt-1 text-xl font-semibold tabular-nums ${placeholder ? 'text-muted' : scopeTotals.total < 0 ? 'text-loss' : 'text-gain'}`}>
+                {placeholder ? '—' : formatMoney(scopeTotals.total)}
               </p>
+              {!placeholder && selectedSet && (
+                <p className="mt-1 text-xs tabular-nums text-secondary">
+                  {formatMoney(scopeTotals.realized)} booked, {formatMoney(scopeTotals.unrealized)} open
+                </p>
+              )}
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <TickerScopeDropdown
@@ -548,22 +467,11 @@ export default function LivePnlPanel({ sessionId, logRows, liveStartedAtMs, simC
           </div>
 
           {liveAt != null && (
-            <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg bg-attention-soft px-3 py-2 text-[12px]">
-              <span className="font-semibold text-attention">Simulation stays on this chart</span>
-              {simPnl != null && (
-                <span className={simPnl >= 0 ? 'text-gain' : 'text-loss'}>
-                  Sim P&amp;L {formatMoney(simPnl)}
-                </span>
-              )}
-              {liveEndPoint && (
-                <span className={liveEndPoint.total >= 0 ? 'text-gain' : 'text-loss'}>
-                  Live P&amp;L {formatMoney(liveEndPoint.total)}
-                </span>
-              )}
-              <span className="text-attention/80">
-                Switched to live at {formatAxisTick(liveAt, spanMs)}
-              </span>
-            </div>
+            <p className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs tabular-nums text-secondary">
+              <span>Live since {formatAxisTick(liveAt, spanMs)}</span>
+              {simPnl != null && <span>Simulation {formatMoney(simPnl)}</span>}
+              {liveEndPoint && <span>Live {formatMoney(liveEndPoint.total)}</span>}
+            </p>
           )}
 
           {(chartType === 'candle' ? candleData.length > 1 : linePoints.length > 1) ? (
@@ -580,10 +488,15 @@ export default function LivePnlPanel({ sessionId, logRows, liveStartedAtMs, simC
                 : `Not enough samples yet for ${scopeLabel}.`}
             </p>
           )}
-        </div>
 
-      {positionsHost ? createPortal(positions, positionsHost) : positions}
-
+          {solo && renderActivity && (
+            <div className="mt-4 border-t border-line pt-4">
+              <h3 className="mb-3 text-[13px] font-semibold text-ink">Orders and alerts</h3>
+              <div className="max-h-72 overflow-y-auto">{renderActivity(solo)}</div>
+            </div>
+          )}
+        </section>
+      </div>
     </div>
   );
 }
