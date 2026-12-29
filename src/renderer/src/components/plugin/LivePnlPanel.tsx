@@ -10,14 +10,12 @@ import {
   isPlausibleTs,
   roundTs,
   mergeBySecond,
-  bucketForCandles,
-  formatAxisTick,
   formatMoney,
   normalizeSymbols,
   symbolNet,
   snapshotPoint,
-  buildSyncedSeries,
-  inferLiveStartedAt,
+  buildSessionSeries,
+  resolveLiveStart,
   parseSessionLiveStart,
   resolveLogSimulation,
   tickerPhaseMap,
@@ -36,7 +34,7 @@ import { isAfterMarketCloseIST } from '../../lib/brokerCash';
 import { loadLivePnlHistory } from '../../lib/livePnlHistory';
 
 import TickerScopeDropdown, { formatTickerScopeLabel } from './TickerScopeDropdown';
-import SessionTradingChart from './SessionTradingChart';
+import PnlChartCard from './PnlChartCard';
 import PositionsTable from './PositionsTable';
 import type { PositionRow } from '../../lib/positionsView';
 
@@ -57,6 +55,8 @@ interface Props {
   logRows?: LogTickerHint[];
   /** Epoch ms when simulation handed off to live trading. */
   liveStartedAtMs?: number | null;
+  /** The session's simulation status, or null when it has no simulation. */
+  simulationStatus?: string | null;
   /** 12:59 IST sim-close rows (same P&amp;L as the trade log overlay). */
   simCloseRows?: Array<{ symbol: string; pnl: string | number }>;
   /** Ended session: its P&L no longer changes, so poll rarely. */
@@ -78,9 +78,8 @@ function sumNet(symbols: Iterable<string>, map: Record<string, SymbolRow>) {
   return { total: realized + unrealized, realized, unrealized };
 }
 
-export default function LivePnlPanel({ sessionId, logRows, liveStartedAtMs, simCloseRows, readOnly = false, summaryHost, freeCash, lockedSymbols, renderActivity, chartHost, chartOpen, onOpenChart, onExitSymbol, exitingSymbols }: Props) {
+export default function LivePnlPanel({ sessionId, logRows, liveStartedAtMs, simulationStatus, simCloseRows, readOnly = false, summaryHost, freeCash, lockedSymbols, renderActivity, chartHost, chartOpen, onOpenChart, onExitSymbol, exitingSymbols }: Props) {
   const source = useSessionDataSource();
-  const pyramidFlow = source.supportsPyramidPnl();
   const [totalPnl, setTotalPnl] = useState(0);
   const [realizedPnl, setRealizedPnl] = useState(0);
   const [unrealizedPnl, setUnrealizedPnl] = useState(0);
@@ -234,9 +233,11 @@ export default function LivePnlPanel({ sessionId, logRows, liveStartedAtMs, simC
     };
   }, [sessionId]);
 
-  const liveAt = inferLiveStartedAt(liveStartedAtMs ?? sessionLiveAt, logRows);
+  const { liveAt, simulating } = resolveLiveStart({ recorded: liveStartedAtMs ?? sessionLiveAt, simulationStatus, logs: logRows });
+  // Stocks count as simulation unless something says they traded live
+  const pyramidFlow = source.supportsPyramidPnl() || simulating;
   liveAtRef.current = liveAt;
-  const tickerPhases = useMemo(() => tickerPhaseMap(logRows, liveAt), [logRows, liveAt]);
+  const tickerPhases = useMemo(() => (simulating ? {} : tickerPhaseMap(logRows, liveAt)), [logRows, liveAt, simulating]);
   const logTickers = useMemo(
     () => tickersFromLogs(logRows, (row) => liveAt == null || resolveLogSimulation(row, liveAt)),
     [logRows, liveAt],
@@ -317,50 +318,29 @@ export default function LivePnlPanel({ sessionId, logRows, liveStartedAtMs, simC
   }, [selectedTickers, tickerNames]);
   const scopeLabel = formatTickerScopeLabel(selectedSet ? [...selectedSet] : null, tickerNames.length);
 
-  const chartHistory = useMemo(() => {
-    // While chart history is still loading and no live point exists yet, hold
-    // the graph instead of falling back to trade logs (sparse rows would draw
-    // a wrong curve). The log fallback still works once history has genuinely
-    // returned empty (pre-snapshot sessions).
-    if (!historyLoaded && !livePoint && snapshots.length === 0) return [];
-    return buildSyncedSeries(logRows, snapshots, livePoint, liveAt, selectedSet);
-  }, [historyLoaded, logRows, snapshots, livePoint, liveAt, selectedSet]);
-  const spanMs = chartHistory.length > 1
-    ? chartHistory[chartHistory.length - 1].ts - chartHistory[0].ts
-    : 0;
-  const candleData = useMemo(
-    () => bucketForCandles(chartHistory, liveAt).map((c) => ({
-      ts: c.ts,
-      open: c.open,
-      high: c.high,
-      low: c.low,
-      close: c.close,
-    })),
-    [chartHistory, liveAt],
+  // Until a switch time is known, any stock with a live log row means real trading.
+  const isLive = liveAt != null || tickerNames.some((t) => tickerPhaseFor(t, tickerPhases, pyramidFlow) === 'live');
+  /** Selected stocks that traded live; the rest have practice results only. */
+  const liveScope = useMemo(
+    () => selectedSet && new Set([...selectedSet].filter((t) => tickerPhaseFor(t, tickerPhases, pyramidFlow) === 'live')),
+    [selectedSet, tickerPhases, pyramidFlow],
   );
-  const linePoints = useMemo(
-    () => chartHistory.map((p) => ({ ts: p.ts, value: p.total })),
-    [chartHistory],
-  );
-  const simEndPoint = useMemo(() => {
-    if (liveAt == null) return null;
-    let last: PnlPoint | null = null;
-    for (const p of chartHistory) {
-      if (p.ts <= liveAt) last = p;
-    }
-    return last;
-  }, [chartHistory, liveAt]);
+  const series = useMemo(() => {
+    // While history is still loading and no live point exists yet, draw nothing: the
+    // sparse trade logs would show a wrong curve. They still stand in for sessions
+    // whose history has genuinely come back empty.
+    if (!historyLoaded && !livePoint && snapshots.length === 0) return { simulation: [], live: [] };
+    const input = { logs: logRows, snapshots, livePoint, liveAt, simulating: !isLive };
+    const all = buildSessionSeries({ ...input, selected: selectedSet });
+    if (!liveScope || liveScope.size === selectedSet?.size) return all;
+    return { simulation: all.simulation, live: liveScope.size > 0 ? buildSessionSeries({ ...input, selected: liveScope }).live : [] };
+  }, [historyLoaded, logRows, snapshots, livePoint, liveAt, isLive, selectedSet, liveScope]);
   const simCloseTotal = useMemo(
     () => sumSimClosePnl(simCloseRows, selectedSet),
     [simCloseRows, selectedSet],
   );
-  const simPnl = simCloseTotal ?? simEndPoint?.total ?? null;
-  const liveEndPoint = useMemo(() => {
-    if (chartHistory.length === 0) return null;
-    if (liveAt == null) return chartHistory[chartHistory.length - 1];
-    const livePts = chartHistory.filter((p) => p.ts >= liveAt);
-    return livePts.length ? livePts[livePts.length - 1] : null;
-  }, [chartHistory, liveAt]);
+  // The line's own end, so title and line always agree. The 12:59 close covers open positions only.
+  const simPnl = series.simulation[series.simulation.length - 1]?.total ?? simCloseTotal;
 
   // Header figures: always the whole session, whatever is selected below.
   const bookTotals = useMemo(() => {
@@ -369,7 +349,7 @@ export default function LivePnlPanel({ sessionId, logRows, liveStartedAtMs, simC
     const held = sumNet(Object.keys(tickerMap), tickerMap);
     return totalPnl === 0 && held.total !== 0 ? held : reported;
   }, [totalPnl, realizedPnl, unrealizedPnl, tickerMap, liveAt]);
-  const scopeTotals = selectedSet ? sumNet(selectedSet, tickerMap) : bookTotals;
+  const scopeTotals = liveScope ? sumNet(liveScope, tickerMap) : bookTotals;
 
   const ended = readOnly || stopped;
   const rows: PositionRow[] = tickerList.map(([symbol, data]) => {
@@ -388,12 +368,12 @@ export default function LivePnlPanel({ sessionId, logRows, liveStartedAtMs, simC
   const solo = selectedSet?.size === 1 ? [...selectedSet][0] : null;
   const soloRow = rows.find((r) => r.symbol === solo);
   const openSymbol = (symbol: string) => { setSelectedTickers([symbol]); onOpenChart(); };
-  const hasFigures = ready || chartHistory.length > 0 || tickerList.length > 0;
+  const hasFigures = ready || series.live.length > 0 || series.simulation.length > 0 || tickerList.length > 0;
   const placeholder = !hasFigures;
   const marketClosed = isAfterMarketCloseIST();
 
   const summary = (
-    <SessionResult total={bookTotals.total} booked={bookTotals.realized} open={bookTotals.unrealized}
+    <SessionResult label={simulating ? 'Simulation P&L' : 'Session P&L'} total={bookTotals.total} booked={bookTotals.realized} open={bookTotals.unrealized}
       freeCash={freeCash} format={formatMoney} unavailable={placeholder} />
   );
 
@@ -417,15 +397,17 @@ export default function LivePnlPanel({ sessionId, logRows, liveStartedAtMs, simC
     </>
   );
 
+  const showLive = isLive && (!liveScope || liveScope.size > 0);
+  // Its own chart whenever there is something to draw, or when there is no live one to show instead
+  const showSim = series.simulation.length > 1 || !showLive;
   const showActivity = solo != null && renderActivity != null;
   const chart = (
     <div className="flex flex-col gap-3">
       {notices}
       <div className={`grid items-start gap-4 ${showActivity ? '@min-[1000px]:grid-cols-[minmax(0,1fr)_20rem]' : ''}`}>
-        <section aria-label="P&L detail" className="min-w-0 rounded-xl border border-line bg-surface p-4">
-          <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-            <div className="min-w-0">
-              <div className="flex items-baseline gap-3">
+        <div className="flex min-w-0 flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex min-w-0 items-center gap-3">
                 <h2 className="truncate text-base font-semibold text-ink">{selectedSet ? scopeLabel : 'All stocks'}</h2>
                 {soloRow && !stopped && onExitSymbol && soloRow.isOpen && soloRow.phase === 'live' && (
                   <button type="button" disabled={exitingSymbols?.has(soloRow.symbol)} onClick={() => onExitSymbol(soloRow.symbol, soloRow.qty)}
@@ -437,15 +419,6 @@ export default function LivePnlPanel({ sessionId, logRows, liveStartedAtMs, simC
                   <button type="button" onClick={() => setSelectedTickers(null)} className="shrink-0 text-xs font-semibold text-brand hover:underline">Show all</button>
                 )}
               </div>
-              <p className={`mt-1 text-xl font-semibold tabular-nums ${placeholder ? 'text-muted' : scopeTotals.total < 0 ? 'text-loss' : 'text-gain'}`}>
-                {placeholder ? '—' : formatMoney(scopeTotals.total)}
-              </p>
-              {!placeholder && selectedSet && (
-                <p className="mt-1 text-xs tabular-nums text-secondary">
-                  {formatMoney(scopeTotals.realized)} booked, {formatMoney(scopeTotals.unrealized)} open
-                </p>
-              )}
-            </div>
             <div className="flex flex-wrap items-center gap-2">
               <TickerScopeDropdown
                 tickers={tickerList.map(([symbol, row]) => ({
@@ -474,30 +447,15 @@ export default function LivePnlPanel({ sessionId, logRows, liveStartedAtMs, simC
               </div>
             </div>
           </div>
-
-          {liveAt != null && (
-            <p className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs tabular-nums text-secondary">
-              <span>Live since {formatAxisTick(liveAt, spanMs)}</span>
-              {simPnl != null && <span>Simulation {formatMoney(simPnl)}</span>}
-              {liveEndPoint && <span>Live {formatMoney(liveEndPoint.total)}</span>}
-            </p>
+          {showLive && (
+            <PnlChartCard kind="live" points={series.live} chartType={chartType} since={liveAt} ended={ended} shared={showSim}
+              total={placeholder ? null : scopeTotals.total}
+              detail={selectedSet && !placeholder ? `${formatMoney(scopeTotals.realized)} booked, ${formatMoney(scopeTotals.unrealized)} open` : undefined} />
           )}
-
-          {(chartType === 'candle' ? candleData.length > 1 : linePoints.length > 1) ? (
-            <SessionTradingChart
-              mode={chartType}
-              line={linePoints}
-              candles={candleData}
-              liveAt={liveAt}
-            />
-          ) : (
-            <p className="rounded-xl bg-subtle px-4 py-10 text-center text-sm text-muted">
-              {tickerList.length === 0
-                ? 'The chart appears here as soon as a ticker reports P&L.'
-                : `Not enough samples yet for ${scopeLabel}.`}
-            </p>
+          {showSim && (
+            <PnlChartCard kind="simulation" points={series.simulation} chartType={chartType} total={simPnl} running={simulating} ended={ended || isLive} shared={showLive} />
           )}
-        </section>
+        </div>
         {showActivity && (
           <section aria-label={`${solo} orders and alerts`} className="min-w-0 rounded-xl border border-line bg-surface p-4">
             <h2 className="mb-3 text-[13px] font-semibold text-ink">Orders and alerts</h2>
@@ -514,7 +472,7 @@ export default function LivePnlPanel({ sessionId, logRows, liveStartedAtMs, simC
       {/* Drawn only while its tab is open: a chart sized inside a hidden tab opens blank or badly zoomed. */}
       {chartHost && chartOpen && createPortal(chart, chartHost)}
       {notices}
-      <PositionsTable rows={rows} live={liveAt != null} ended={ended} selected={selectedSet} onSelect={openSymbol}
+      <PositionsTable rows={rows} live={isLive} ended={ended} selected={selectedSet} onSelect={openSymbol}
         onExit={stopped ? undefined : onExitSymbol} exiting={exitingSymbols} />
     </div>
   );

@@ -93,29 +93,15 @@ export function mergeBySecond(existing: PnlPoint[], incoming: PnlPoint[]): PnlPo
   return Array.from(byTs.values()).sort((a, b) => a.ts - b.ts);
 }
 
-export function downsamplePoints(points: PnlPoint[], maxPoints = 220, keepTs: number | null = null): PnlPoint[] {
+export function downsamplePoints(points: PnlPoint[], maxPoints = 220): PnlPoint[] {
   if (points.length <= maxPoints) return points;
   const start = points[0].ts;
   const end = points[points.length - 1].ts;
   const bucketMs = Math.max(Math.ceil((end - start) / (maxPoints - 2)), 1000);
   const picked = new Map<number, PnlPoint>();
-  for (const p of points) {
-    const key = Math.floor((p.ts - start) / bucketMs);
-    picked.set(key, p);
-  }
+  for (const p of points) picked.set(Math.floor((p.ts - start) / bucketMs), p);
   const out = Array.from(picked.values()).sort((a, b) => a.ts - b.ts);
-  const first = points[0];
-  const last = points[points.length - 1];
-  if (out[0]?.ts !== first.ts) out.unshift(first);
-  if (out[out.length - 1]?.ts !== last.ts) out.push(last);
-  if (keepTs != null) {
-    const near = points.reduce((best, p) =>
-      Math.abs(p.ts - keepTs) < Math.abs(best.ts - keepTs) ? p : best, points[0]);
-    if (!out.some((p) => p.ts === near.ts)) {
-      out.push(near);
-      out.sort((a, b) => a.ts - b.ts);
-    }
-  }
+  if (out[0]?.ts !== points[0].ts) out.unshift(points[0]);
   return out;
 }
 
@@ -127,7 +113,6 @@ export interface CandlePoint {
   low: number;
   close: number;
   total: number;
-  isSwitch?: boolean;
 }
 
 export function alignBucketStart(ts: number, bucketMs: number): number {
@@ -163,29 +148,16 @@ export function candlesFromSegment(
         low: Math.min(...totals),
         close,
         total: close,
-        isSwitch: false,
       };
     });
 }
 
-/** Bucket P&L samples into fixed-width OHLC candles on a single IST-aligned clock. */
-export function bucketForCandles(points: PnlPoint[], liveAt: number | null = null): CandlePoint[] {
+/** Bucket P&L samples into fixed-width OHLC candles on an IST-aligned clock. */
+export function bucketForCandles(points: PnlPoint[]): CandlePoint[] {
   if (points.length === 0) return [];
   const span = Math.max(points[points.length - 1].ts - points[0].ts, 1);
-  const bucketMs = span > 4 * 3600 * 1000 ? 5 * 60 * 1000 : 60 * 1000;
-
-  const sim = liveAt != null ? points.filter((p) => p.ts < liveAt) : points;
-  const live = liveAt != null ? points.filter((p) => p.ts >= liveAt) : [];
-  const simCandles = candlesFromSegment(sim, bucketMs, span);
-  const liveCandles = candlesFromSegment(live, bucketMs, span);
-
-  if (liveAt != null && simCandles.length > 0) {
-    simCandles[simCandles.length - 1] = { ...simCandles[simCandles.length - 1], isSwitch: true };
-  } else if (liveAt != null && liveCandles.length > 0) {
-    liveCandles[0] = { ...liveCandles[0], isSwitch: true };
-  }
-
-  return [...simCandles, ...liveCandles];
+  // Five minutes once there is enough to fill them: thinner candles hold one sample each and show no range.
+  return candlesFromSegment(points, span > 45 * 60 * 1000 ? 5 * 60 * 1000 : 60 * 1000, span);
 }
 
 export function formatAxisTick(ts: number, spanMs: number) {
@@ -291,16 +263,9 @@ export function scopedPoint(p: PnlPoint, selected: Set<string>): PnlPoint {
   return { ...p, total: realized + unrealized, realized, unrealized };
 }
 
-export function ensureDrawable(points: PnlPoint[]): PnlPoint[] {
-  if (points.length !== 1) return points;
-  const p = points[0];
-  return [{ ...p, ts: p.ts - 5 * 60 * 1000 }, p];
-}
-
 export function pnlSeriesFromLogs(
   logs: LogTickerHint[] | undefined,
   selected: Set<string> | null = null,
-  resetAt: number | null = null,
 ): PnlPoint[] {
   if (!logs?.length) return [];
   const events: Array<{ ts: number; symbol: string; pnl: number }> = [];
@@ -317,12 +282,7 @@ export function pnlSeriesFromLogs(
   events.sort((a, b) => a.ts - b.ts);
   const lastBySym = new Map<string, number>();
   const byTs = new Map<number, number>();
-  let reset = false;
   for (const ev of events) {
-    if (resetAt != null && !reset && ev.ts >= resetAt) {
-      lastBySym.clear();
-      reset = true;
-    }
     lastBySym.set(ev.symbol, ev.pnl);
     let total = 0;
     for (const v of lastBySym.values()) total += v;
@@ -353,44 +313,64 @@ export function snapshotPoint(s: {
   };
 }
 
-export function buildSyncedSeries(
-  logs: LogTickerHint[] | undefined,
-  snapshots: PnlPoint[],
-  livePoint: PnlPoint | null,
-  liveAt: number | null,
-  selected: Set<string> | null = null,
-): PnlPoint[] {
-  const logSeries = pnlSeriesFromLogs(logs, selected, liveAt);
+/**
+ * When simulation figures end. Simulation closes at 12:59 IST and the switch to live is
+ * recorded once live trading is confirmed, shortly after 1 pm: figures in between are
+ * neither, and would end the simulation line with a false jump.
+ */
+export function simulationEnd(liveAt: number): number {
+  const onePm = Math.floor((liveAt + IST_OFFSET_MS) / 86400000) * 86400000 - IST_OFFSET_MS + 13 * 3600 * 1000;
+  return liveAt > onePm && liveAt <= onePm + 30 * 60 * 1000 ? onePm : liveAt;
+}
+
+export interface SessionSeries {
+  simulation: PnlPoint[];
+  live: PnlPoint[];
+}
+
+/**
+ * The session's P&L over time as two separate lines. Practice and real money are
+ * different amounts on different scales, so no point is ever in both.
+ */
+export function buildSessionSeries({ logs, snapshots, livePoint, liveAt: switchedAt, selected = null, simulating = false }: {
+  logs: LogTickerHint[] | undefined;
+  snapshots: PnlPoint[];
+  livePoint: PnlPoint | null;
+  liveAt: number | null;
+  selected?: Set<string> | null;
+  /** Without a switch time: whether the session is still in simulation. */
+  simulating?: boolean;
+}): SessionSeries {
+  // Points are rounded to the second, so the switch must be too: otherwise the first live
+  // figure can land just before it and end the simulation line with a jump.
+  const liveAt = switchedAt == null ? null : roundTs(switchedAt);
   const goodSnaps = carrySymbolMaps(snapshots.filter((p) => isPlausibleTs(p.ts)), liveAt);
   const lastSnapSymbols = goodSnaps[goodSnaps.length - 1]?.symbols;
-  const live = livePoint && isPlausibleTs(livePoint.ts)
-    ? { ...livePoint, symbols: { ...(lastSnapSymbols ?? {}), ...(livePoint.symbols ?? {}) } }
-    : null;
+  const latest = livePoint && isPlausibleTs(livePoint.ts)
+    ? [{ ...livePoint, symbols: { ...(lastSnapSymbols ?? {}), ...(livePoint.symbols ?? {}) } }]
+    : [];
+  const scope = (pts: PnlPoint[]) => (selected ? pts.map((p) => scopedPoint(p, selected)) : pts);
+  const recorded = scope(mergeBySecond(goodSnaps, latest));
 
-  const remap = (pts: PnlPoint[]) => (selected ? pts.map((p) => scopedPoint(p, selected)) : pts);
-
-  if (liveAt != null) {
-    const simSnaps = goodSnaps.filter((p) => p.ts < liveAt);
-    // The two sources total a moment differently, so interleaving them draws false drops:
-    // logs only fill the time before the first snapshot.
-    const simLogs = logSeries.filter((p) => p.ts < Math.min(liveAt, simSnaps[0]?.ts ?? liveAt));
-    // Morning segment is the tick history from before the handoff. Logs cover
-    // sessions whose history no longer includes those snapshots.
-    const sim = simSnaps.length > 0 ? mergeBySecond(simLogs, remap(simSnaps)) : simLogs;
-    let livePts = remap(goodSnaps.filter((p) => p.ts >= liveAt - 60_000));
-    if (live && live.ts >= liveAt - 60_000) {
-      livePts = mergeBySecond(livePts, remap([live]));
-    }
-    if (livePts.length === 0) {
-      livePts = logSeries.filter((p) => p.ts >= liveAt);
-    }
-    return ensureDrawable(downsamplePoints(mergeBySecond(sim, livePts), 220, liveAt));
+  if (liveAt == null) {
+    const all = downsamplePoints(recorded.length > 0 ? recorded : pnlSeriesFromLogs(logs, selected));
+    return simulating ? { simulation: all, live: [] } : { simulation: [], live: all };
   }
 
-  let pts = remap(goodSnaps);
-  if (live) pts = mergeBySecond(pts, remap([live]));
-  if (pts.length === 0) pts = logSeries;
-  return ensureDrawable(downsamplePoints(pts, 220, null));
+  const simEnd = simulationEnd(liveAt);
+  const simSnaps = recorded.filter((p) => p.ts < simEnd);
+  // Logs and snapshots total a moment differently, so interleaving them draws false drops:
+  // logs only fill the time before the first snapshot.
+  const simLogs = pnlSeriesFromLogs(logs?.filter((r) => resolveLogSimulation(r, liveAt)), selected)
+    .filter((p) => p.ts < (simSnaps[0]?.ts ?? simEnd));
+  let live = recorded.filter((p) => p.ts >= liveAt);
+  if (live.length < 2) {
+    // No recorded history to draw from, at most the latest figure: the logs fill in before it
+    const end = live[0]?.ts ?? Infinity;
+    const fromLogs = pnlSeriesFromLogs(logs?.filter((r) => !resolveLogSimulation(r, liveAt)), selected);
+    live = [...fromLogs.filter((p) => p.ts >= liveAt && p.ts < end), ...live];
+  }
+  return { simulation: downsamplePoints([...simLogs, ...simSnaps]), live: downsamplePoints(live) };
 }
 
 export function inferLiveStartedAt(explicit: number | null | undefined, logs?: LogTickerHint[]): number | null {
@@ -402,6 +382,23 @@ export function inferLiveStartedAt(explicit: number | null | undefined, logs?: L
     .filter((n): n is number => n != null && isPlausibleTs(n));
   if (liveTimes.length === 0) return null;
   return Math.min(...liveTimes);
+}
+
+/**
+ * When live trading began, or null while there is only simulation. A session that runs a
+ * simulation is live only once the switch is recorded: during it, log rows often do not
+ * say which phase they belong to, and must not be taken for real trades.
+ */
+export function resolveLiveStart({ recorded, simulationStatus, logs }: {
+  recorded: number | null | undefined;
+  /** The session's simulation status; empty for sessions that have no simulation. */
+  simulationStatus: string | null | undefined;
+  logs?: LogTickerHint[];
+}): { liveAt: number | null; simulating: boolean } {
+  const status = (simulationStatus || '').toLowerCase();
+  const mayInfer = status === '' || status === 'completed';
+  const liveAt = inferLiveStartedAt(recorded, mayInfer ? logs : undefined);
+  return { liveAt, simulating: liveAt == null && status !== '' };
 }
 
 export function parseSessionLiveStart(raw: unknown): number | null {

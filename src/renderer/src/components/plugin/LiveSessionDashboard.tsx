@@ -607,7 +607,7 @@ export default function LiveSessionDashboard({ sessionId, initialStatus, initial
                 <span className={`h-1.5 w-1.5 rounded-full bg-current ${isLiveSessionStatus(effectiveStatus) ? 'animate-pulse' : 'opacity-70'}`} aria-hidden="true" />
                 {simRunning && !hasLiveCutoff ? 'Simulating' : (sessionStatusLabel(sessionStatus) || 'Loading…')}
               </p>
-              {simLabel && simulationStatus !== 'completed' && <span className={`rounded-md px-1.5 py-0.5 text-xs font-medium ${simulationStatusBadgeClass(simulationStatus)}`}>Simulation {simLabel.toLowerCase()}</span>}
+              {simLabel && simulationStatus !== 'completed' && !(simRunning && !hasLiveCutoff) && <span className={`rounded-md px-1.5 py-0.5 text-xs font-medium ${simulationStatusBadgeClass(simulationStatus)}`}>Simulation {simLabel.toLowerCase()}</span>}
               {!showEngine && lockedNotice}
               {!connected ? (
                 <span className="flex items-center gap-1.5 text-xs font-semibold text-attention"><WifiOff className="h-3.5 w-3.5" aria-hidden="true" /> Reconnecting…</span>
@@ -692,6 +692,7 @@ export default function LiveSessionDashboard({ sessionId, initialStatus, initial
           sessionId={sessionId}
           logRows={logs}
           liveStartedAtMs={liveStartedAtMs}
+          simulationStatus={simulationStatus}
           readOnly={readOnly}
           onExitSymbol={canControl && !readOnly && isLiveSessionStatus(effectiveStatus) && liveStartedAtMs != null
             ? (symbol, qty) => setExitAsk({ symbol, qty })
