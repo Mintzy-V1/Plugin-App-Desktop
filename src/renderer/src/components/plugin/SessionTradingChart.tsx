@@ -1,7 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import {
   createChart,
-  createSeriesMarkers,
   CandlestickSeries,
   BaselineSeries,
   ColorType,
@@ -19,8 +18,21 @@ import { ZoomIn, ZoomOut, Maximize2, Minimize2 } from 'lucide-react';
 
 const themeColor = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(`--ui-${name}`).trim();
 const IST = 'Asia/Kolkata';
-/** Fills the window under the session header, within reason. */
-const CHART_HEIGHT = 'h-[clamp(20rem,calc(100vh-29rem),40rem)]';
+
+/** Real money is green above zero and red below; practice is one calm colour, so the two are never confused. */
+const lineColors = (practice: boolean) => {
+  const up = themeColor(practice ? 'info' : 'gain'), down = themeColor(practice ? 'info' : 'loss');
+  const strong = practice ? '26' : '40';
+  return {
+    topLineColor: up, topFillColor1: `${up}${strong}`, topFillColor2: `${up}05`,
+    bottomLineColor: down, bottomFillColor1: `${down}05`, bottomFillColor2: `${down}${strong}`,
+  };
+};
+const candleColors = (practice: boolean) => {
+  const up = themeColor(practice ? 'info' : 'gain'), down = themeColor(practice ? 'info' : 'loss');
+  // Practice candles: hollow when rising, filled when falling
+  return { upColor: practice ? themeColor('surface') : up, downColor: down, borderUpColor: up, borderDownColor: down, wickUpColor: up, wickDownColor: down };
+};
 
 export interface ChartLinePoint {
   ts: number;
@@ -39,7 +51,11 @@ interface Props {
   mode: 'area' | 'candle';
   line: ChartLinePoint[];
   candles: ChartCandle[];
-  liveAt: number | null;
+  practice?: boolean;
+  /** Height class of the plot. */
+  height: string;
+  /** Title and figures, shown beside the zoom buttons and in the full-window view. */
+  header: ReactNode;
 }
 
 function asUtc(tsMs: number): UTCTimestamp {
@@ -84,12 +100,13 @@ function uniqueTimes<T extends { time: UTCTimestamp }>(rows: T[]): T[] {
   return Array.from(byTime.values()).sort((a, b) => (a.time as number) - (b.time as number));
 }
 
-export default function SessionTradingChart({ mode, line, candles, liveAt }: Props) {
+export default function SessionTradingChart({ mode, line, candles, practice = false, height, header }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ISeriesApi<'Baseline'> | ISeriesApi<'Candlestick'> | null>(null);
   const barCountRef = useRef(0);
   const clampingRef = useRef(false);
+  const frameRef = useRef<HTMLDivElement>(null);
   const [expanded, setExpanded] = useState(false);
 
   const applyData = (
@@ -169,8 +186,6 @@ export default function SessionTradingChart({ mode, line, candles, liveAt }: Pro
     const el = hostRef.current;
     if (!el) return;
 
-    const GREEN = themeColor('gain');
-    const RED = themeColor('loss');
     const chart = createChart(el, {
       autoSize: true,
       layout: {
@@ -181,7 +196,7 @@ export default function SessionTradingChart({ mode, line, candles, liveAt }: Pro
         attributionLogo: false,
       },
       grid: {
-        vertLines: { color: themeColor('line') },
+        vertLines: { visible: false },
         horzLines: { color: themeColor('line') },
       },
       crosshair: {
@@ -190,7 +205,8 @@ export default function SessionTradingChart({ mode, line, candles, liveAt }: Pro
         horzLine: { color: themeColor('muted'), width: 1, style: LineStyle.Dashed, labelBackgroundColor: themeColor('primary') },
       },
       rightPriceScale: {
-        borderColor: themeColor('line'),
+        borderVisible: false,
+        minimumWidth: 88,
         scaleMargins: { top: 0.12, bottom: 0.12 },
       },
       timeScale: {
@@ -234,50 +250,21 @@ export default function SessionTradingChart({ mode, line, candles, liveAt }: Pro
     };
 
     const series = mode === 'candle'
-      ? chart.addSeries(CandlestickSeries, {
-          upColor: GREEN,
-          downColor: RED,
-          borderUpColor: GREEN,
-          borderDownColor: RED,
-          wickUpColor: GREEN,
-          wickDownColor: RED,
-          priceFormat,
-        })
-      : chart.addSeries(BaselineSeries, {
-          baseValue: { type: 'price', price: 0 },
-          topLineColor: GREEN,
-          topFillColor1: `${GREEN}40`,
-          topFillColor2: `${GREEN}05`,
-          bottomLineColor: RED,
-          bottomFillColor1: `${RED}40`,
-          bottomFillColor2: `${RED}05`,
-          lineWidth: 2,
-          priceFormat,
-        });
+      ? chart.addSeries(CandlestickSeries, { ...candleColors(practice), priceFormat })
+      : chart.addSeries(BaselineSeries, { ...lineColors(practice), baseValue: { type: 'price', price: 0 }, lineWidth: 2, priceFormat });
 
     seriesRef.current = series;
     applyData(series, mode, line, candles);
 
-    if (liveAt != null && Number.isFinite(liveAt)) {
-      createSeriesMarkers(series, [{
-        time: asUtc(liveAt),
-        position: 'aboveBar',
-        color: themeColor('attention'),
-        shape: 'arrowDown',
-        text: 'Live',
-      }]);
-    }
-
     const applyTheme = () => {
-      const gain = themeColor('gain'), loss = themeColor('loss');
       chart.applyOptions({
         layout: { background: { type: ColorType.Solid, color: themeColor('surface') }, textColor: themeColor('secondary') },
-        grid: { vertLines: { color: themeColor('line') }, horzLines: { color: themeColor('line') } },
-        rightPriceScale: { borderColor: themeColor('line') }, timeScale: { borderColor: themeColor('line') },
+        grid: { horzLines: { color: themeColor('line') } },
+        timeScale: { borderColor: themeColor('line') },
         crosshair: { vertLine: { color: themeColor('muted'), labelBackgroundColor: themeColor('primary') }, horzLine: { color: themeColor('muted'), labelBackgroundColor: themeColor('primary') } },
       });
-      if (mode === 'candle') (series as ISeriesApi<'Candlestick'>).applyOptions({ upColor: gain, downColor: loss, borderUpColor: gain, borderDownColor: loss, wickUpColor: gain, wickDownColor: loss });
-      else (series as ISeriesApi<'Baseline'>).applyOptions({ topLineColor: gain, topFillColor1: `${gain}40`, topFillColor2: `${gain}05`, bottomLineColor: loss, bottomFillColor1: `${loss}40`, bottomFillColor2: `${loss}05` });
+      if (mode === 'candle') (series as ISeriesApi<'Candlestick'>).applyOptions(candleColors(practice));
+      else (series as ISeriesApi<'Baseline'>).applyOptions(lineColors(practice));
     };
     const themeObserver = new MutationObserver(applyTheme);
     themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
@@ -294,16 +281,20 @@ export default function SessionTradingChart({ mode, line, candles, liveAt }: Pro
       chart.remove();
       chartRef.current = null;
     };
-    // Recreate when series type or live marker changes. Data ticks update below.
+    // Recreate when series type changes. Data ticks update below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, liveAt]);
+  }, [mode, practice]);
 
   useEffect(() => {
     const series = seriesRef.current;
     if (!series) return;
-    applyData(series, mode, line, candles);
     const ts = chartRef.current?.timeScale();
-    if (ts) clampVisibleRange(ts);
+    const range = ts?.getVisibleLogicalRange();
+    // Showing everything? Keep doing so as points arrive, or a new session stays zoomed on its first minutes.
+    const showedAll = !range || (range.from <= 1 && range.to >= barCountRef.current - 2);
+    applyData(series, mode, line, candles);
+    if (ts && showedAll) ts.fitContent();
+    else if (ts) clampVisibleRange(ts);
   }, [mode, line, candles]);
 
   const zoom = (factor: number) => {
@@ -337,6 +328,11 @@ export default function SessionTradingChart({ mode, line, candles, liveAt }: Pro
     });
   };
 
+  // The browser's top layer: a z-index cannot lift the chart over the sidebar from inside the page's own layer.
+  useLayoutEffect(() => {
+    if (expanded) frameRef.current?.showPopover();
+  }, [expanded]);
+
   const hasData = mode === 'candle' ? candles.length > 1 : line.length > 1;
 
   useEffect(() => {
@@ -367,15 +363,19 @@ export default function SessionTradingChart({ mode, line, candles, liveAt }: Pro
   }, [expanded]);
 
   return (
-    <div className={expanded ? CHART_HEIGHT : undefined}>
+    <div className={expanded ? height : undefined}>
       <div
+        ref={frameRef}
+        popover={expanded ? 'manual' : undefined}
         className={
           expanded
-            ? 'fixed inset-0 z-50 flex flex-col bg-surface p-4'
+            ? 'fixed inset-0 m-0 flex h-screen max-h-none w-screen max-w-none flex-col border-0 bg-surface px-6 py-5 text-ink'
             : undefined
         }
       >
-        <div className="mb-2 flex justify-end gap-1">
+        <div className="mb-3 flex items-start justify-between gap-4">
+          <div className="min-w-0">{header}</div>
+          <div className="flex shrink-0 gap-1">
           <button
             type="button"
             onClick={() => zoom(0.6)}
@@ -409,10 +409,11 @@ export default function SessionTradingChart({ mode, line, candles, liveAt }: Pro
               ? <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
               : <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />}
           </button>
+          </div>
         </div>
         <div
           ref={hostRef}
-          className={expanded ? 'min-h-0 w-full flex-1' : `${CHART_HEIGHT} w-full`}
+          className={expanded ? 'min-h-0 w-full flex-1' : `${height} w-full`}
           onWheel={(e) => e.stopPropagation()}
         />
       </div>
