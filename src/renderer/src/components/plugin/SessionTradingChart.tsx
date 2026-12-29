@@ -18,6 +18,7 @@ import { ZoomIn, ZoomOut, Maximize2, Minimize2 } from 'lucide-react';
 
 const themeColor = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(`--ui-${name}`).trim();
 const IST = 'Asia/Kolkata';
+const MAX_CANDLE_SPACING = 48;
 
 /** Real money is green above zero and red below; practice is one calm colour, so the two are never confused. */
 const lineColors = (practice: boolean) => {
@@ -51,6 +52,10 @@ interface Props {
   mode: 'area' | 'candle';
   line: ChartLinePoint[];
   candles: ChartCandle[];
+  /** Candle length: changing it shows the whole range again. */
+  candleMinutes: number;
+  /** Shown in the enlarged view, which covers the page's own controls. */
+  controls: ReactNode;
   practice?: boolean;
   /** Height class of the plot. */
   height: string;
@@ -100,7 +105,7 @@ function uniqueTimes<T extends { time: UTCTimestamp }>(rows: T[]): T[] {
   return Array.from(byTime.values()).sort((a, b) => (a.time as number) - (b.time as number));
 }
 
-export default function SessionTradingChart({ mode, line, candles, practice = false, height, header }: Props) {
+export default function SessionTradingChart({ mode, line, candles, candleMinutes, controls, practice = false, height, header }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ISeriesApi<'Baseline'> | ISeriesApi<'Candlestick'> | null>(null);
@@ -135,51 +140,39 @@ export default function SessionTradingChart({ mode, line, candles, practice = fa
     (series as ISeriesApi<'Baseline'>).setData(rows);
   };
 
+  /**
+   * The right end of the chart. A few long candles would stretch into slabs across the
+   * window, so they start from the left at a sensible width with room for more to come.
+   */
+  const lastSlot = (ts: ITimeScaleApi<Time>) => {
+    const last = barCountRef.current - 1;
+    return mode === 'candle' ? Math.max(last, Math.floor(ts.width() / MAX_CANDLE_SPACING) - 1) : last;
+  };
+
+  const setRange = (ts: ITimeScaleApi<Time>, from: number, to: number) => {
+    clampingRef.current = true;
+    ts.setVisibleLogicalRange({ from: from as Logical, to: to as Logical });
+    clampingRef.current = false;
+  };
+
+  const showAll = (ts: ITimeScaleApi<Time>) => {
+    const last = lastSlot(ts);
+    if (last > barCountRef.current - 1) { setRange(ts, 0, last); return; }
+    clampingRef.current = true;
+    ts.fitContent();
+    clampingRef.current = false;
+  };
+
   const clampVisibleRange = (ts: ITimeScaleApi<Time>) => {
-    if (clampingRef.current) return;
-    const count = barCountRef.current;
-    if (count < 2) return;
+    if (clampingRef.current || barCountRef.current < 2) return;
     const range = ts.getVisibleLogicalRange();
     if (!range) return;
-    const maxTo = count - 1;
-    const minSpan = Math.min(4, maxTo);
-    let from = range.from as number;
-    let to = range.to as number;
-    const span = to - from;
-
-    if (!Number.isFinite(from) || !Number.isFinite(to) || span <= 0) {
-      clampingRef.current = true;
-      ts.fitContent();
-      clampingRef.current = false;
-      return;
-    }
-
-    if (span > maxTo) {
-      clampingRef.current = true;
-      ts.fitContent();
-      clampingRef.current = false;
-      return;
-    }
-    if (span < minSpan) {
-      const mid = (from + to) / 2;
-      from = mid - minSpan / 2;
-      to = mid + minSpan / 2;
-    }
-    if (from < 0) {
-      to -= from;
-      from = 0;
-    }
-    if (to > maxTo) {
-      from -= to - maxTo;
-      to = maxTo;
-    }
-    from = Math.max(0, from);
-    to = Math.min(maxTo, Math.max(from + minSpan, to));
-    if (Math.abs(from - (range.from as number)) > 0.02 || Math.abs(to - (range.to as number)) > 0.02) {
-      clampingRef.current = true;
-      ts.setVisibleLogicalRange({ from: from as Logical, to: to as Logical });
-      clampingRef.current = false;
-    }
+    const last = lastSlot(ts);
+    const span = range.to - range.from;
+    if (!Number.isFinite(span) || span <= 0 || span > last) { showAll(ts); return; }
+    const width = Math.max(span, Math.min(4, last));
+    const from = Math.min(Math.max(0, (range.from + range.to - width) / 2), last - width);
+    if (Math.abs(from - range.from) > 0.02 || Math.abs(from + width - range.to) > 0.02) setRange(ts, from, from + width);
   };
 
   useEffect(() => {
@@ -217,7 +210,7 @@ export default function SessionTradingChart({ mode, line, candles, practice = fa
         barSpacing: mode === 'candle' ? 8 : 6,
         minBarSpacing: 3,
         fixLeftEdge: true,
-        fixRightEdge: true,
+        fixRightEdge: mode !== 'candle', // candles may leave room on the right: see lastSlot
         lockVisibleTimeRangeOnResize: false,
         shiftVisibleRangeOnNewBar: false,
         tickMarkMaxCharacterLength: 12,
@@ -270,7 +263,7 @@ export default function SessionTradingChart({ mode, line, candles, practice = fa
     themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 
     const ts = chart.timeScale();
-    ts.fitContent();
+    showAll(ts);
     const onRangeChange = () => clampVisibleRange(ts);
     ts.subscribeVisibleLogicalRangeChange(onRangeChange);
 
@@ -293,39 +286,24 @@ export default function SessionTradingChart({ mode, line, candles, practice = fa
     // Showing everything? Keep doing so as points arrive, or a new session stays zoomed on its first minutes.
     const showedAll = !range || (range.from <= 1 && range.to >= barCountRef.current - 2);
     applyData(series, mode, line, candles);
-    if (ts && showedAll) ts.fitContent();
+    if (ts && showedAll) showAll(ts);
     else if (ts) clampVisibleRange(ts);
   }, [mode, line, candles]);
+
+  useEffect(() => {
+    const ts = chartRef.current?.timeScale();
+    if (ts) showAll(ts);
+  }, [candleMinutes]);
 
   const zoom = (factor: number) => {
     const ts = chartRef.current?.timeScale();
     if (!ts) return;
     const range = ts.getVisibleLogicalRange();
-    if (!range) {
-      ts.fitContent();
-      return;
-    }
-    const maxTo = Math.max(barCountRef.current - 1, 1);
-    const mid = (range.from + range.to) / 2;
-    const span = Math.max((range.to - range.from) * factor, 4);
-    if (span >= maxTo) {
-      ts.fitContent();
-      return;
-    }
-    let from = mid - span / 2;
-    let to = mid + span / 2;
-    if (from < 0) {
-      to -= from;
-      from = 0;
-    }
-    if (to > maxTo) {
-      from -= to - maxTo;
-      to = maxTo;
-    }
-    ts.setVisibleLogicalRange({
-      from: Math.max(0, from) as Logical,
-      to: Math.min(maxTo, to) as Logical,
-    });
+    const last = lastSlot(ts);
+    const span = range ? Math.max((range.to - range.from) * factor, 4) : last;
+    if (!range || span >= last) { showAll(ts); return; }
+    const from = Math.min(Math.max(0, (range.from + range.to - span) / 2), last - span);
+    setRange(ts, from, from + span);
   };
 
   // The browser's top layer: a z-index cannot lift the chart over the sidebar from inside the page's own layer.
@@ -354,7 +332,7 @@ export default function SessionTradingChart({ mode, line, candles, practice = fa
       if (width < 2 || height < 2) return;
       chart.resize(width, height, true);
       chart.priceScale('right').applyOptions({ autoScale: true });
-      chart.timeScale().fitContent();
+      showAll(chart.timeScale());
     };
     const id = window.requestAnimationFrame(() => {
       window.requestAnimationFrame(applySize);
@@ -375,7 +353,8 @@ export default function SessionTradingChart({ mode, line, candles, practice = fa
       >
         <div className="mb-3 flex items-start justify-between gap-4">
           <div className="min-w-0">{header}</div>
-          <div className="flex shrink-0 gap-1">
+          <div className="flex shrink-0 items-center gap-1">
+          {expanded && <div className="mr-3">{controls}</div>}
           <button
             type="button"
             onClick={() => zoom(0.6)}

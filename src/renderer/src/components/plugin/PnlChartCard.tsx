@@ -1,11 +1,14 @@
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import SessionTradingChart from './SessionTradingChart';
-import { bucketForCandles, formatAxisTick, formatMoney, type ChartType, type PnlPoint } from '../../lib/livePnlModel';
+import { bucketForCandles, downsamplePoints, formatAxisTick, formatMoney, type CandleMinutes, type ChartType, type PnlPoint } from '../../lib/livePnlModel';
 
 interface Props {
   kind: 'live' | 'simulation';
   points: PnlPoint[];
   chartType: ChartType;
+  candleMinutes: CandleMinutes;
+  /** Chart type and candle length buttons, repeated in the enlarged view. */
+  controls: ReactNode;
   /** The result to headline; null while unknown. */
   total: number | null;
   /** Extra line of figures, such as booked and open. */
@@ -23,11 +26,11 @@ interface Props {
 const tone = (n: number | null) => (n == null || n === 0 ? 'text-ink' : n < 0 ? 'text-loss' : 'text-gain');
 
 /** One phase of the session with its own scale, time range and result. */
-export default function PnlChartCard({ kind, points, chartType, total, detail, since, running, ended, shared }: Props) {
+export default function PnlChartCard({ kind, points, chartType, candleMinutes, controls, total, detail, since, running, ended, shared }: Props) {
   const practice = kind === 'simulation';
-  const line = useMemo(() => points.map((p) => ({ ts: p.ts, value: p.total })), [points]);
-  const candles = useMemo(() => bucketForCandles(points), [points]);
-  const enough = (chartType === 'candle' ? candles : line).length > 1;
+  const line = useMemo(() => downsamplePoints(points).map((p) => ({ ts: p.ts, value: p.total })), [points]);
+  const candles = useMemo(() => bucketForCandles(points, candleMinutes), [points, candleMinutes]);
+  const enough = line.length > 1;
   const from = since ?? points[0]?.ts;
   const to = points[points.length - 1]?.ts;
   const clock = (ts: number) => formatAxisTick(ts, 0);
@@ -52,7 +55,7 @@ export default function PnlChartCard({ kind, points, chartType, total, detail, s
   return (
     <section aria-label={practice ? 'Simulation chart' : 'Live chart'} className="min-w-0 rounded-xl border border-line bg-surface p-4">
       {enough ? (
-        <SessionTradingChart mode={chartType} line={line} candles={candles} practice={practice} height={height} header={header} />
+        <SessionTradingChart mode={chartType} line={line} candles={candles} candleMinutes={candleMinutes} controls={controls} practice={practice} height={height} header={header} />
       ) : (
         <>
           {header}

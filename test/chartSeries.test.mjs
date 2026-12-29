@@ -58,11 +58,26 @@ test('with no switch time the whole line belongs to the phase the session is in'
   assert.equal(build({ snapshots, liveAt: null, simulating: false }).live.length, 2);
 });
 
-test('candles hold enough samples to show a range', () => {
-  const points = Array.from({ length: 121 }, (_, i) => snap(i, i % 2 ? 100 : -100));
-  const candles = bucketForCandles(points);
-  assert.equal(candles.length, 25);
-  assert.ok(candles.slice(0, -1).every((c) => c.high === 100 && c.low === -100));
+test('candles of every length join up and lose no high or low', () => {
+  const points = Array.from({ length: 180 }, (_, i) => snap(i / 2, Math.round(Math.sin(i / 7) * 900 + i))); // one every 30 s
+  const all = totals(points);
+  for (const [minutes, count] of [[1, 90], [3, 30], [5, 18], [15, 6]]) {
+    const candles = bucketForCandles(points, minutes);
+    assert.equal(candles.length, count);
+    assert.equal(candles[0].ts, T0);
+    candles.forEach((c, i) => {
+      if (i > 0) assert.equal(c.open, candles[i - 1].close);
+      assert.ok(c.low <= Math.min(c.open, c.close) && c.high >= Math.max(c.open, c.close));
+    });
+    assert.equal(Math.max(...candles.map((c) => c.high)), Math.max(...all));
+    assert.equal(Math.min(...candles.map((c) => c.low)), Math.min(...all));
+    assert.equal(candles.at(-1).close, all.at(-1));
+  }
+  assert.deepEqual(bucketForCandles([], 5), []);
+});
+
+test('candles get every sample, however long the session', () => {
+  assert.equal(build({ snapshots: Array.from({ length: 480 }, (_, i) => snap(153 + i / 4)) }).live.length, 480);
 });
 
 test('a session is only live once the switch from simulation is recorded', () => {
