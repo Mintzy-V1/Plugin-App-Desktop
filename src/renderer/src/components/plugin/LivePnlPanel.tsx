@@ -5,6 +5,7 @@ import {
   type SymbolRow,
   type LogTickerHint,
   livePnlPollMs,
+  type CandleMinutes,
   type ChartType,
   parseChartTimeMs,
   isPlausibleTs,
@@ -28,13 +29,14 @@ import {
 import { createPortal } from 'react-dom';
 import { SessionResult } from './SessionResult';
 import { useState, useEffect, useRef, useMemo, type ReactNode } from 'react';
-import { Activity, LineChart as LineIcon, CandlestickChart } from 'lucide-react';
+import { Activity } from 'lucide-react';
 import { useSessionDataSource } from '../../context/SessionDataSourceContext';
 import { isAfterMarketCloseIST } from '../../lib/brokerCash';
 import { loadLivePnlHistory } from '../../lib/livePnlHistory';
 
 import TickerScopeDropdown, { formatTickerScopeLabel } from './TickerScopeDropdown';
 import PnlChartCard from './PnlChartCard';
+import ChartControls, { readCandleMinutes, saveCandleMinutes } from './ChartControls';
 import PositionsTable from './PositionsTable';
 import type { PositionRow } from '../../lib/positionsView';
 
@@ -91,6 +93,7 @@ export default function LivePnlPanel({ sessionId, logRows, liveStartedAtMs, simu
   const [connected, setConnected] = useState(true);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [chartType, setChartType] = useState<ChartType>('area');
+  const [candleMinutes, setCandleMinutes] = useState<CandleMinutes>(readCandleMinutes);
   const [sessionLiveAt, setSessionLiveAt] = useState<number | null>(null);
   const [selectedTickers, setSelectedTickers] = useState<string[] | null>(null);
   const [historyLoaded, setHistoryLoaded] = useState(false);
@@ -401,6 +404,10 @@ export default function LivePnlPanel({ sessionId, logRows, liveStartedAtMs, simu
   // Its own chart whenever there is something to draw, or when there is no live one to show instead
   const showSim = series.simulation.length > 1 || !showLive;
   const showActivity = solo != null && renderActivity != null;
+  const chartControls = (
+    <ChartControls type={chartType} onType={setChartType} minutes={candleMinutes}
+      onMinutes={(m) => { setCandleMinutes(m); saveCandleMinutes(m); }} />
+  );
   const chart = (
     <div className="flex flex-col gap-3">
       {notices}
@@ -429,31 +436,16 @@ export default function LivePnlPanel({ sessionId, logRows, liveStartedAtMs, simu
                 selected={selectedSet ? [...selectedSet] : null}
                 onChange={setSelectedTickers}
               />
-              <div role="group" aria-label="Chart type" className="flex gap-1 rounded-lg bg-subtle p-0.5">
-                <button type="button" onClick={() => setChartType('area')}
-                  aria-pressed={chartType === 'area'}
-                  className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 ${
-                    chartType === 'area' ? 'bg-surface text-ink shadow-sm' : 'text-muted hover:text-secondary'
-                  }`}>
-                  <LineIcon className="h-3.5 w-3.5" aria-hidden="true" /> Line
-                </button>
-                <button type="button" onClick={() => setChartType('candle')}
-                  aria-pressed={chartType === 'candle'}
-                  className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 ${
-                    chartType === 'candle' ? 'bg-surface text-ink shadow-sm' : 'text-muted hover:text-secondary'
-                  }`}>
-                  <CandlestickChart className="h-3.5 w-3.5" aria-hidden="true" /> Candle
-                </button>
-              </div>
+              {chartControls}
             </div>
           </div>
           {showLive && (
-            <PnlChartCard kind="live" points={series.live} chartType={chartType} since={liveAt} ended={ended} shared={showSim}
+            <PnlChartCard kind="live" points={series.live} chartType={chartType} candleMinutes={candleMinutes} controls={chartControls} since={liveAt} ended={ended} shared={showSim}
               total={placeholder ? null : scopeTotals.total}
               detail={selectedSet && !placeholder ? `${formatMoney(scopeTotals.realized)} booked, ${formatMoney(scopeTotals.unrealized)} open` : undefined} />
           )}
           {showSim && (
-            <PnlChartCard kind="simulation" points={series.simulation} chartType={chartType} total={simPnl} running={simulating} ended={ended || isLive} shared={showLive} />
+            <PnlChartCard kind="simulation" points={series.simulation} chartType={chartType} candleMinutes={candleMinutes} controls={chartControls} total={simPnl} running={simulating} ended={ended || isLive} shared={showLive} />
           )}
         </div>
         {showActivity && (

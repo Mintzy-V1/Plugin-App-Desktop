@@ -107,57 +107,41 @@ export function downsamplePoints(points: PnlPoint[], maxPoints = 220): PnlPoint[
 
 export interface CandlePoint {
   ts: number;
-  label: string;
   open: number;
   high: number;
   low: number;
   close: number;
-  total: number;
 }
 
 export function alignBucketStart(ts: number, bucketMs: number): number {
   return Math.floor((ts + IST_OFFSET_MS) / bucketMs) * bucketMs - IST_OFFSET_MS;
 }
 
-export function candlesFromSegment(
-  points: PnlPoint[],
-  bucketMs: number,
-  spanForLabel: number,
-): CandlePoint[] {
-  if (points.length === 0) return [];
-  const buckets = new Map<number, PnlPoint[]>();
-  for (const p of points) {
-    const key = alignBucketStart(p.ts, bucketMs);
-    const list = buckets.get(key);
-    if (list) list.push(p);
-    else buckets.set(key, [p]);
+/** Candle lengths on offer, in minutes. */
+export const CANDLE_MINUTES = [1, 3, 5, 15] as const;
+export type CandleMinutes = (typeof CANDLE_MINUTES)[number];
+
+/**
+ * P&L samples as candles on the IST clock. P&L is one continuous value sampled now and
+ * then, so each candle opens where the one before it closed: opening at its own first
+ * sample would drop the move between the two and leave thin, disconnected dashes.
+ */
+export function bucketForCandles(points: PnlPoint[], minutes: CandleMinutes): CandlePoint[] {
+  const bucketMs = minutes * 60 * 1000;
+  const out: CandlePoint[] = [];
+  for (const p of [...points].sort((a, b) => a.ts - b.ts)) {
+    const ts = alignBucketStart(p.ts, bucketMs);
+    let candle = out[out.length - 1];
+    if (candle?.ts !== ts) {
+      const open = candle ? candle.close : p.total;
+      candle = { ts, open, high: open, low: open, close: open };
+      out.push(candle);
+    }
+    candle.high = Math.max(candle.high, p.total);
+    candle.low = Math.min(candle.low, p.total);
+    candle.close = p.total;
   }
-
-  return Array.from(buckets.entries())
-    .sort((a, b) => a[0] - b[0])
-    .map(([bucketStart, samples]) => {
-      const ordered = [...samples].sort((a, b) => a.ts - b.ts);
-      const totals = ordered.map((s) => s.total);
-      const open = ordered[0].total;
-      const close = ordered[ordered.length - 1].total;
-      return {
-        ts: bucketStart,
-        label: formatAxisTick(bucketStart, spanForLabel),
-        open,
-        high: Math.max(...totals),
-        low: Math.min(...totals),
-        close,
-        total: close,
-      };
-    });
-}
-
-/** Bucket P&L samples into fixed-width OHLC candles on an IST-aligned clock. */
-export function bucketForCandles(points: PnlPoint[]): CandlePoint[] {
-  if (points.length === 0) return [];
-  const span = Math.max(points[points.length - 1].ts - points[0].ts, 1);
-  // Five minutes once there is enough to fill them: thinner candles hold one sample each and show no range.
-  return candlesFromSegment(points, span > 45 * 60 * 1000 ? 5 * 60 * 1000 : 60 * 1000, span);
+  return out;
 }
 
 export function formatAxisTick(ts: number, spanMs: number) {
@@ -330,7 +314,8 @@ export interface SessionSeries {
 
 /**
  * The session's P&L over time as two separate lines. Practice and real money are
- * different amounts on different scales, so no point is ever in both.
+ * different amounts on different scales, so no point is ever in both. Every sample is kept:
+ * candles need them all, and only the line is thinned out for drawing.
  */
 export function buildSessionSeries({ logs, snapshots, livePoint, liveAt: switchedAt, selected = null, simulating = false }: {
   logs: LogTickerHint[] | undefined;
@@ -353,7 +338,7 @@ export function buildSessionSeries({ logs, snapshots, livePoint, liveAt: switche
   const recorded = scope(mergeBySecond(goodSnaps, latest));
 
   if (liveAt == null) {
-    const all = downsamplePoints(recorded.length > 0 ? recorded : pnlSeriesFromLogs(logs, selected));
+    const all = recorded.length > 0 ? recorded : pnlSeriesFromLogs(logs, selected);
     return simulating ? { simulation: all, live: [] } : { simulation: [], live: all };
   }
 
@@ -370,7 +355,7 @@ export function buildSessionSeries({ logs, snapshots, livePoint, liveAt: switche
     const fromLogs = pnlSeriesFromLogs(logs?.filter((r) => !resolveLogSimulation(r, liveAt)), selected);
     live = [...fromLogs.filter((p) => p.ts >= liveAt && p.ts < end), ...live];
   }
-  return { simulation: downsamplePoints([...simLogs, ...simSnaps]), live: downsamplePoints(live) };
+  return { simulation: [...simLogs, ...simSnaps], live };
 }
 
 export function inferLiveStartedAt(explicit: number | null | undefined, logs?: LogTickerHint[]): number | null {
